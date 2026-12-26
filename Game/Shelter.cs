@@ -25,6 +25,25 @@ public partial class Shelter : Node3D
     }
     public void Zoom(float amount)=>distance=Math.Clamp(distance+amount,2.8f,10);
     public void CenterView() { yaw=0; pitch=.32f; distance=5.5f; }
+    public void TitleView(double time)
+    {
+        float drift=.075f*MathF.Sin((float)time*.31f);
+        camera.Fov=42;
+        camera.Position=new(-.76f+drift,1.58f,5.15f);
+        camera.LookAt(new Vector3(-1.53f,1.32f,0));
+        hero.Root.Position=new(.07f,0,2);
+        hero.Root.Rotation=new(0,-2.12f,0);
+        Animate(hero,0,0);
+        hero.Torso.Position=new(0,.75f+.009f*MathF.Sin((float)time*2),0);
+        foreach(var walker in walkers) walker.Root.Visible=false;
+    }
+    public void EnterWorld()
+    {
+        camera.Fov=58;
+        hero.Root.Rotation=new(0,Mathf.Pi,0);
+        foreach(var walker in walkers) walker.Root.Visible=true;
+        CenterView();
+    }
 
     Node3D Group(Node3D parent,float x,float y,float z,float angle=0)
     {
