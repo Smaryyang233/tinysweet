@@ -12,7 +12,7 @@ public sealed class Resident
 }
 public sealed record Item(long Id, Goods Kind, int Owner);
 
-public sealed class World
+public sealed partial class World
 {
     public const int Population = 1000, Start = 7 * 60, Week = 7 * 1440;
     public int Version { get; init; } = 1;
@@ -106,6 +106,9 @@ public sealed class World
 
     public void Validate()
     {
+        if(Raid==null || Height is <0 or >5 || VerticalSpeed is < -24 or >12)
+            throw new InvalidDataException("Invalid player state");
+        Raid.Validate();
         if(Version!=1 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
            NextId!=Items.Count+1L || NextId<=Population+1 || Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
         for(int i=0;i<People.Length;i++)

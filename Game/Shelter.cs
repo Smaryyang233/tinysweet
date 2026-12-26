@@ -21,12 +21,14 @@ public partial class Shelter : Node3D
     public void Orbit(Vector2 d)
     {
         yaw-=d.X*.005f;
-        pitch=Math.Clamp(pitch+d.Y*.004f,.08f,1.25f);
+        pitch=Math.Clamp(pitch+d.Y*.004f,outside?-.56f:.08f,1.25f);
     }
     public void Zoom(float amount)=>distance=Math.Clamp(distance+amount,2.8f,10);
-    public void CenterView() { yaw=0; pitch=.32f; distance=5.5f; }
+    public void CenterView() { yaw=0; pitch=outside?.16f:.32f; distance=5.5f; }
     public void TitleView(double time)
     {
+        SetFactory(false);
+        hero.Root.Visible=true; hero.Torso.Rotation=Vector3.Zero;
         float drift=.075f*MathF.Sin((float)time*.31f);
         camera.Fov=42;
         camera.Position=new(-.76f+drift,1.58f,5.15f);
@@ -290,6 +292,7 @@ public partial class Shelter : Node3D
             Lamp(this,"ffad56",side*3.7f,2.5f,-1.19f,4.5f,1.23f);
         }
         Lamp(this,"ffd397",0,4.64f,2.6f,5.3f,.86f);
+        foreach(var n in GetChildren()) if(n is Node3D obj && n is not DirectionalLight3D) homeNodes.Add(obj);
         hero=Person(Orange,0,2,true);
         string[] coats=["53958c","a95e40","55748d","8870a1","ae883e","658250","527677","c57651"];
         for(int i=0;i<coats.Length;i++) walkers.Add(Person(coats[i],0,0,false));

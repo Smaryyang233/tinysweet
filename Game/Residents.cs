@@ -4,12 +4,12 @@ namespace TinySweet;
 
 public partial class Shelter
 {
-    sealed record Walker(Node3D Root,Node3D Torso,Node3D[] Legs,Node3D[] Arms);
+    sealed record Walker(Node3D Root,Node3D Torso,Node3D[] Legs,Node3D[] Arms,Node3D[] Knees,Node3D[] Boots);
     Walker Person(string coat,float x,float z,bool player)
     {
         var root=Group(this,x,0,z,player?Mathf.Pi:0);
         var torso=Group(root,0,.75f,0);
-        Node3D[] legs=new Node3D[2], arms=new Node3D[2];
+        Node3D[] legs=new Node3D[2], arms=new Node3D[2], knees=new Node3D[2], boots=new Node3D[2];
         string pants=player?"273940":"364349";
         // Jacket, collar and utility belt
         Part(torso,"cone",coat,new(0,.29f,0),new(.74f,.61f,.52f));
@@ -29,10 +29,13 @@ public partial class Shelter
             B(torso,Dark,s*.1f,.93f,.264f,.045f,.068f,.032f);
             B(torso,player?Iron:"ba8058",s*.255f,.891f,.01f,.084f,.168f,.148f);
             var leg=legs[i]=Group(root,.161f*s,.755f,0);
-            B(leg,pants,0,-.29f,0,.262f,.564f,.298f);
-            B(leg,"415057",0,-.395f,.089f,.264f,.17f,.162f);
-            B(leg,Rubber,0,-.60f,.04f,.285f,.254f,.405f);
-            B(leg,"332c29",0,-.72f,.04f,.297f,.061f,.424f);
+            B(leg,pants,0,-.16f,0,.262f,.349f,.298f);
+            var knee=knees[i]=Group(leg,0,-.34f,0);
+            B(knee,pants,0,-.10f,0,.253f,.297f,.29f);
+            B(knee,"415057",0,-.026f,.089f,.264f,.17f,.162f);
+            var foot=boots[i]=Group(knee,0,-.34f,0);
+            B(foot,Rubber,0,.08f,.04f,.285f,.254f,.405f);
+            B(foot,"332c29",0,-.04f,.04f,.297f,.061f,.424f);
             var arm=arms[i]=Group(torso,s*.38f,.47f,0);
             arm.Rotation=new(0,0,s*.105f);
             Part(arm,"oval",coat,new(0,-.16f,0),new(.24f,.568f,.296f));
@@ -68,7 +71,7 @@ public partial class Shelter
             Tube(torso,coat,0,1.061f,0,.59f,.142f);
             B(torso,coat,0,1.02f,.219f,.476f,.046f,.269f);
         }
-        return new(root,torso,legs,arms);
+        return new(root,torso,legs,arms,knees,boots);
     }
     void Animate(Walker w,float cycle,float intensity)
     {
@@ -82,29 +85,19 @@ public partial class Shelter
         w.Torso.Position=new(0,.75f+Math.Abs(swing)*.041f,0);
     }
     bool Clear(Vector2 p)=>Math.Abs(p.X)<9.04f && Math.Abs(p.Y)<9.04f && !blocks.Any(r=>r.HasPoint(p));
-    public void UpdateScene(World world,float dt,double phase,bool controlled,Vector2? testDirection=null)
+    public void UpdateScene(World world,float dt,double phase,bool controlled,Vector2? testDirection=null,bool? testCrouch=null)
     {
-        var player=new Vector2(world.PlayerX,world.PlayerZ);
-        if(!Clear(player)) player=new(0,2);
-        Vector2 walk=default;
-        if(controlled && dt>0)
+        SetFactory(world.Raid.Active);
+        Move(world,dt,controlled,testDirection,testCrouch);
+        if(world.Raid.Active)
         {
-            float Held(Key k)=>Input.IsPhysicalKeyPressed(k)?1:0;
-            var direction=testDirection??new Vector2(Held(Key.D)-Held(Key.A),Held(Key.S)-Held(Key.W));
-            walk=direction.Normalized().Rotated(-yaw);
+            Location=AtExit?"南门撤离区":"装配车间";
+            NearLan=false;
+            FactoryCamera();
+            return;
         }
-        var motion=walk*(Input.IsPhysicalKeyPressed(Key.Shift)?5:3.1f)*Math.Min(dt,.07f);
-        var old=player;
-        bool CanMove(Vector2 p)=>Clear(p) && p.DistanceSquaredTo(new(-1.92f,.12f))>.67f;
-        if(CanMove(player+new Vector2(motion.X,0))) player.X+=motion.X;
-        if(CanMove(player+new Vector2(0,motion.Y))) player.Y+=motion.Y;
-        world.PlayerX=player.X;
-        world.PlayerZ=player.Y;
-        IsMoving=player!=old;
-        hero.Root.Position=new(player.X,0,player.Y);
-        if(walk!=Vector2.Zero) hero.Root.Rotation=new(0,Mathf.LerpAngle(hero.Root.Rotation.Y,Mathf.Atan2(walk.X,walk.Y),Math.Min(1,dt*15)),0);
-        step+=player.DistanceTo(old)*3.4f;
-        Animate(hero,step,IsMoving?1:0);
+        var player=new Vector2(world.PlayerX,world.PlayerZ);
+        hero.Root.Visible=true;
         Location=Math.Abs(player.X)>3 ? (player.Y<0 ? (player.X<0?"医疗站":"公共厨房") : (player.X<0?"维修间":"种植室")) :
             player.Y < -5?"七号闸门":"中央大厅";
         for(int i=0;i<walkers.Count;i++)
@@ -127,7 +120,7 @@ public partial class Shelter
 
     void UpdateCamera()
     {
-        Vector3 focus=hero.Root.Position+Vector3.Up*1.51f;
+        Vector3 focus=new Vector3(hero.Root.Position.X,1.51f+cameraLift-.58f*bend,hero.Root.Position.Z);
         var beam=new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),MathF.Cos(yaw)*MathF.Cos(pitch));
         // Shorten the camera boom against the building and lift it in tight corners.
         float length=Math.Min(distance,5.85f/beam.Y);

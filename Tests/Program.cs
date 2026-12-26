@@ -43,6 +43,44 @@ try
     bad.Items[2]=bad.Items[1];
     try { Saves.Save(bad,slot); throw new Exception("Accepted invalid world"); }
     catch(InvalidDataException) { Check(true,"refuse duplicate IDs"); }
+    var test=World.Create();
+    Check(test.EnterFactory() && !test.EnterFactory() && test.Raid.Number==1,"single active outing");
+    var raid=test.Raid;
+    Check(raid.Collect(0) && !raid.Collect(0) && !raid.Collect(-1),"loot once");
+    for(int n=1;n<6;n++) raid.Collect(n);
+    raid.Tick(5,true,false);
+    Check(raid.Water<100 && raid.Energy<100 && raid.Consume()!=null && raid.Count==5,"survival and supplies");
+    Check(raid.Fire() && !raid.Fire() && raid.Magazine==7,"shot cooldown");
+    raid.BeginReload();
+    raid.Tick(.6f,false,false);
+    Check(!raid.Fire() && raid.Magazine==7,"cannot shoot during reload");
+    raid.Tick(.7f,false,false);
+    Check(raid.Magazine==8 && raid.Reserve==23,"reload conserves rounds");
+    raid.GuardHealth=2;
+    test.Height=.8f; test.VerticalSpeed=1.2f; test.Grounded=false;
+    Saves.Save(test,slot);
+    var restored=Saves.Load(slot,out _);
+    Check(Saves.Digest(restored)==Saves.Digest(test) && restored.Raid.Active && restored.Raid.GuardHealth==2 &&
+          restored.Raid.Count==5 && !restored.Grounded,"site, movement and guard persist");
+    Check(restored.ReturnHome() && !restored.ReturnHome() && restored.Items.Count==1006 &&
+          restored.Items.Values.Count(item=>item.Owner==0)==6,"extract exactly once");
+    Check(restored.EnterFactory() && restored.Raid.Number==2 && restored.Raid.GuardHealth==3 &&
+          restored.Raid.Count==0 && restored.Raid.Collect(0),"refresh only on new outing");
+    for(int n=0;n<7;n++) restored.Raid.Tick(2,false,true);
+    Check(restored.Raid.Health==0 && restored.ReturnHome(true) && restored.Minutes==World.Start+180 &&
+          restored.Items.Count==1006,"rescue keeps prior inventory");
+    // Exercise pre-expedition JSON without ever writing into the source slot.
+    var legacy=System.Text.Json.Nodes.JsonNode.Parse(Saves.Encode(complete))!.AsObject();
+    foreach(var key in new[]{"Raid","Height","Crouched","Grounded","VerticalSpeed"}) legacy.Remove(key);
+    File.WriteAllText(slot,legacy.ToJsonString());
+    Check(Saves.Digest(Saves.Load(slot,out backup))==Saves.Digest(complete) && !backup,"v0.1 field defaults");
+    if(args is ["--legacy",var source])
+    {
+        var prior=Saves.Load(source,out backup);
+        Check(!backup && !prior.Raid.Active && prior.Grounded && prior.Items.Count>=1001,"import archived v0.1 save");
+        Saves.Save(prior,slot);
+        Check(Saves.Digest(prior)==Saves.Digest(Saves.Load(slot,out _)),"upgrade archived save in isolated slot");
+    }
     Console.WriteLine($"Digest {Saves.Digest(complete)} | {Saves.Encode(complete).Length} bytes | {complete.Transfers} transfers");
 }
 finally { dir.Delete(true); }

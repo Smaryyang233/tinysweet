@@ -1,0 +1,101 @@
+using Godot;
+using TinySweet.Sim;
+namespace TinySweet;
+
+public partial class Shelter
+{
+    public BindingMap Keys {get;}=new();
+    public bool NearGate {get;private set;}
+    public bool AtExit {get;private set;}
+    public bool Danger {get;private set;}
+    public int Nearby {get;private set;}=-1;
+    public float Flash {get;private set;}
+    public float Hit {get;private set;}
+    private float bend, cameraLift, hurt;
+    private const float LowTop=.72f, Beam=1.58f;
+    private static readonly Rect2 barrier=new(-2,4.6f,4,.8f);
+    private static readonly Rect2 passage=new(-11.8f,-2.48f,5.2f,1.06f);
+    private static readonly Rect2[] shelves=[
+        new(-6.8f,-6,2.3f,8),new(4.5f,-6,2.3f,8),new(-2.4f,-2.4f,4.8f,1.1f),
+        new(-10.9f,5,3,1.8f),new(7.9f,5,3,1.8f),new(-3,-12.2f,6,1)];
+    private static readonly Vector2[] caches=[
+        new(-4,7.4f),new(6.45f,3.65f),new(-9.4f,.35f),new(9.35f,-4.4f),new(-7.95f,-9.8f),new(2,-10)];
+    static Rect2 Chest(Vector2 p)=>new(p.X-.6f,p.Y-.44f,1.2f,.88f);
+    static bool LowRoof(World w,Vector2 p)=>w.Raid.Active && passage.Grow(.34f).HasPoint(p);
+    static float Ground(World w,Vector2 p)=>w.Raid.Active && barrier.Grow(.34f).HasPoint(p)?LowTop:0;
+    static bool Solid(Vector2 point,float pad)
+    {
+        if(Math.Abs(point.X)>12-pad || Math.Abs(point.Y)>14-pad) return true;
+        foreach(var rect in shelves) if(rect.Grow(pad).HasPoint(point)) return true;
+        foreach(var center in caches) if(Chest(center).Grow(pad).HasPoint(point)) return true;
+        return false;
+    }
+    bool CanMove(World w,Vector2 p)
+    {
+        if(!w.Raid.Active) return Clear(p) && p.DistanceSquaredTo(new(-1.92f,.12f))>.67f;
+        if(Solid(p,.34f) || Ground(w,p)>w.Height+.001f) return false;
+        if(LowRoof(w,p) && (!w.Crouched || w.Height>.01f || bend<.92f)) return false;
+        return w.Raid.GuardHealth==0 || p.DistanceSquaredTo(new(w.Raid.GuardX,-8))>.74f;
+    }
+    public bool Jump(World w)
+    {
+        if(!w.Grounded || w.Crouched || LowRoof(w,new(w.PlayerX,w.PlayerZ))) return false;
+        w.Grounded=false;
+        w.VerticalSpeed=6.5f;
+        return true;
+    }
+    private void Move(World w,float dt,bool controlled,Vector2? direction,bool? testCrouch)
+    {
+        var player=new Vector2(w.PlayerX,w.PlayerZ);
+        if(!w.Raid.Active && !Clear(player)) player=new(0,2);
+        var old=player;
+        if(dt>0 && controlled && w.Grounded)
+            w.Crouched=(testCrouch??Keys.Held(Act.Crouch)) || LowRoof(w,player);
+        bend=dt<=0?(w.Crouched?1:0):Mathf.MoveToward(bend,w.Crouched?1:0,dt*7.6f);
+        float Held(Act act)=>Keys.Held(act)?1:0;
+        var walk=controlled && dt>0 ? (direction??new Vector2(Held(Act.Right)-Held(Act.Left),Held(Act.Back)-Held(Act.Forward)))
+            .Normalized().Rotated(-yaw):Vector2.Zero;
+        bool sprint=controlled && !w.Crouched && Keys.Held(Act.Run);
+        float speed=w.Crouched?1.56f:sprint?5.8f:3.35f;
+        if(w.Raid.Active && (w.Raid.Energy<=0 || w.Raid.Water<=0)) speed*=.58f;
+        // Short substeps avoid tunnelling into a barrier at low frame rates.
+        for(float left=Math.Min(dt,.15f);left>0;)
+        {
+            float h=Math.Min(left,1f/100);
+            left-=h;
+            Vector2 d=walk*(speed*h);
+            if(CanMove(w,player+new Vector2(d.X,0))) player.X+=d.X;
+            if(CanMove(w,player+new Vector2(0,d.Y))) player.Y+=d.Y;
+            float floor=Ground(w,player);
+            w.VerticalSpeed-=18*h;
+            w.Height+=w.VerticalSpeed*h;
+            w.Grounded=w.Height<=floor;
+            if(w.Grounded){w.Height=floor;w.VerticalSpeed=0;}
+        }
+        w.PlayerX=player.X;w.PlayerZ=player.Y;
+        IsMoving=old!=player;
+        hero.Root.Position=new(player.X,w.Height,player.Y);
+        float goal=w.Raid.Active?yaw+Mathf.Pi:Mathf.Atan2(walk.X,walk.Y);
+        if(w.Raid.Active || walk!=Vector2.Zero)
+            hero.Root.Rotation=new(0,Mathf.LerpAngle(hero.Root.Rotation.Y,goal,Math.Min(1,dt*18)),0);
+        step+=old.DistanceTo(player)*3.4f;
+        Animate(hero,step,IsMoving && w.Grounded?1-bend*.62f:0);
+        float tuck=(!w.Grounded?.56f:0)+bend*1.25f;
+        float drop=.68f*(1-MathF.Cos(1.25f*bend));
+        hero.Torso.Position-=Vector3.Up*drop;
+        hero.Torso.Rotation=new(bend*.45f,0,0);
+        for(int i=0;i<2;i++)
+        {
+            var thigh=hero.Legs[i];
+            thigh.Position=new((i*2-1)*.161f,.755f-drop,0);
+            thigh.Rotation-=new Vector3(tuck,0,0);
+            hero.Knees[i].Rotation=new(2*tuck,0,0);
+            hero.Boots[i].Rotation=new(-tuck,0,0);
+            if(!w.Grounded) hero.Arms[i].Rotation=new((i*2-1)*.6f,0,(i*2-1)*.8f);
+        }
+        cameraLift=dt==0?w.Height*.7f:Mathf.Lerp(cameraLift,w.Height*.7f,1-MathF.Exp(-12*dt));
+        NearGate=!w.Raid.Active && Math.Abs(player.X)<2.65f && player.Y< -5.55f;
+        AtExit=w.Raid.Active && Math.Abs(player.X)<2.6f && player.Y>10.5f;
+        if(w.Raid.Active) UpdateRaid(w,dt,sprint && IsMoving);
+    }
+}

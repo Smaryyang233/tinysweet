@@ -1,3 +1,4 @@
+using TinySweet;
 using Godot;
 using TinySweet.Sim;
 
@@ -23,6 +24,21 @@ public partial class Main
             Press(Key.Right);
             if(!invert) throw new InvalidOperationException("invert");
             Press(Key.Left);
+            Press(Key.Down);
+            Press(Key.Enter);
+            if(screen!=Screen.Controls) throw new InvalidOperationException("bindings menu");
+            Press(Key.Enter);Press(Key.S);
+            if(!recording || Keys.Find((long)Key.S)!=Act.Back) throw new InvalidOperationException("key conflict");
+            Press(Key.Escape);
+            Press(Key.Enter);Press(Key.K);
+            if(recording || Keys.Find((long)Key.K)!=Act.Forward) throw new InvalidOperationException("key capture");
+            var bindings=new BindingMap();
+            if(!Keys.Save(slot+".cfg")) throw new InvalidOperationException("persist key");
+            bindings.Read(slot+".cfg");
+            if(bindings.Find((long)Key.K)!=Act.Forward) throw new InvalidOperationException("reload key");
+            Press(Key.Up);Press(Key.Enter);
+            if(Keys.Find((long)Key.W)!=Act.Forward) throw new InvalidOperationException("restore defaults");
+            Press(Key.Escape);
             Press(Key.Escape);
             Press(Key.Enter);
             if(!LookEnabled || screen!=Screen.Game) throw new InvalidOperationException("start session");
@@ -39,19 +55,72 @@ public partial class Main
             FocusGained();
             if(screen!=Screen.Pause || LookEnabled) throw new InvalidOperationException("focus loss");
             Press(Key.Enter);
-            Press(Key.Space);
+            Press(Key.P);
             if(!clock.Paused) throw new InvalidOperationException("pause");
             Press(Key.Key3);
             if(clock.Paused || clock.Speed!=60) throw new InvalidOperationException("speed");
             for(int i=0;i<100;i++) scene.UpdateScene(world,.05f,0,true,Vector2.Up);
             if(world.PlayerX!=0 || world.PlayerZ is < -7.47f or > -7.15f) throw new InvalidOperationException("vault collision");
             Press(Key.E);
+            if(!world.Raid.Active || world.PlayerZ!=9) throw new InvalidOperationException("factory gate");
+            Press(Key.Space);
+            if(world.Grounded || scene.Jump(world)) throw new InvalidOperationException("jump");
+            float peak=0;
+            for(int i=0;i<50;i++)
+            {
+                scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+                peak=Math.Max(peak,world.Height);
+            }
+            if(peak<1 || !world.Grounded || world.Height!=0) throw new InvalidOperationException("landing");
+            for(int i=0;i<75;i++) scene.UpdateScene(world,.02f,0,true,Vector2.Up);
+            if(world.PlayerZ<5.73f || world.PlayerZ>5.87f) throw new InvalidOperationException("barrier collision");
+            Press(Key.Space);
+            for(int i=0;i<54;i++) scene.UpdateScene(world,.02f,0,true,Vector2.Up);
+            if(world.PlayerZ>=4 || !world.Grounded) throw new InvalidOperationException("jump over barrier");
+            scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(scene.Danger || scene.Aimed) throw new InvalidOperationException("hidden guard");
+            world.PlayerX=3.5f;world.PlayerZ=-3.5f;world.Raid.GuardX=2.8f;
+            scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!scene.Danger) throw new InvalidOperationException("guard did not detect player");
+            scene.Orbit(new Vector2(-28,14));
+            scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!scene.Aimed) throw new InvalidOperationException("aim");
+            for(int i=0;i<3;i++)
+            {
+                _Input(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left});
+                scene.UpdateScene(world,.25f,0,true,Vector2.Zero);
+            }
+            if(world.Raid.GuardHealth!=0 || world.Raid.Magazine!=5) throw new InvalidOperationException("defeat guard");
+            scene.CenterView();
+            world.PlayerX=-9;world.PlayerZ=-1;
+            for(int i=0;i<15;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Up,false);
+            if(world.PlayerZ< -1.15f) throw new InvalidOperationException("standing under beam");
+            for(int i=0;i<39;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Up,true);
+            scene.UpdateScene(world,.02f,0,true,Vector2.Zero,false);
+            if(!world.Crouched || world.PlayerZ> -1.75f) throw new InvalidOperationException("crouch clearance");
+            if(Shelter.ClearSight(new(0,1.65f,1),new(0,1.4f,-8))) throw new InvalidOperationException("shelf occlusion");
+            world.PlayerX=-4;world.PlayerZ=8.6f;
+            scene.UpdateScene(world,.04f,0,true,Vector2.Zero,false);
+            Press(Key.E);
+            if(world.Raid.Count!=1) throw new InvalidOperationException("pickup");
+            Press(Key.F5);
+            world.Raid.Collect(2);
+            Press(Key.F9);
+            if(!world.Raid.Active || world.Raid.Count!=1 || scene.Nearby!=-1) throw new InvalidOperationException("persist site");
+            Press(Key.P);
+            world.PlayerX=0; world.PlayerZ=11;
+            scene.UpdateScene(world,0,0,false);
+            Press(Key.E);
+            if(world.Raid.Active || world.Items.Count!=1002) throw new InvalidOperationException("extract");
+            world.PlayerZ=-4;
+            scene.UpdateScene(world,0,0,false);
+            Press(Key.E);
             if(world.Items[1001].Owner!=0) throw new InvalidOperationException("interaction distance");
             _Input(new InputEventMouseMotion {ScreenRelative=new Vector2(314.16f,100)});
             scene.Zoom(-2);
             scene.UpdateScene(world,.05f,0,true,Vector2.Up);
             if(world.PlayerX<=0) throw new InvalidOperationException("camera-relative movement");
-            Press(Key.R);
+            Press(Key.V);
             world.PlayerX=.15f;
             world.PlayerZ=1.8f;
             scene.UpdateScene(world,0,0,false);
@@ -75,10 +144,10 @@ public partial class Main
             Press(Key.Enter);
             if(!LookEnabled || clock.Paused || world.PlayerZ!=1.8f || world.Items[1001].Owner!=1)
                 throw new InvalidOperationException("continue");
-            GD.Print("PASS menu, free look, focus pause, movement, interaction and saves");
+            GD.Print("PASS bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
             GetTree().Quit();
         }
         catch(Exception e) { GD.PrintErr(e.ToString()); GetTree().Quit(1); }
-        finally { File.Delete(slot); }
+        finally { File.Delete(slot); File.Delete(slot+".bak"); File.Delete(slot+".cfg"); }
     }
 }

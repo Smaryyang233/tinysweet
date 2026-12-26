@@ -3,8 +3,8 @@ using TinySweet.Sim;
 
 public partial class Main
 {
-    private enum Screen { Title, Game, Pause, Options, NewGame, Return }
-    private enum Command { Start, Continue, New, Settings, Exit, Resume, Save, Title, ConfirmReturn, Cancel, Sensitivity, Invert, Back }
+    private enum Screen { Title, Game, Pause, Options, Controls, NewGame, Return }
+    private enum Command { Bindings, Start, Continue, New, Settings, Exit, Resume, Save, Title, ConfirmReturn, Cancel, Sensitivity, Invert, Back }
     private record Choice(Command Command,string Label);
     private Screen screen=Screen.Title;
     private Screen optionsParent=Screen.Title;
@@ -17,7 +17,7 @@ public partial class Main
     private int sensitivity=100;
     private const string SettingsFile="user://camera.cfg";
     private bool TitleScene=>screen is Screen.Title or Screen.NewGame ||
-        (screen==Screen.Options && optionsParent==Screen.Title);
+        ((screen==Screen.Options || screen==Screen.Controls) && optionsParent==Screen.Title);
     private bool LookEnabled=>screen==Screen.Game && !details && focused && bench==null;
 
     private void SyncPointer()
@@ -95,11 +95,11 @@ public partial class Main
         }
         choices=page switch {
             Screen.Title when hasSave=>[new(Command.Continue,"继续游戏"),new(Command.New,"新游戏"),
-                new(Command.Settings,"视角设置"),new(Command.Exit,"退出游戏")],
-            Screen.Title=>[new(Command.Start,"开始游戏"),new(Command.Settings,"视角设置"),new(Command.Exit,"退出游戏")],
+                new(Command.Settings,"游戏设置"),new(Command.Exit,"退出游戏")],
+            Screen.Title=>[new(Command.Start,"开始游戏"),new(Command.Settings,"游戏设置"),new(Command.Exit,"退出游戏")],
             Screen.Pause=>[new(Command.Resume,"返回游戏"),new(Command.Save,"保存进度"),
-                new(Command.Settings,"视角设置"),new(Command.Title,"返回主菜单")],
-            Screen.Options=>[new(Command.Sensitivity,"鼠标灵敏度"),new(Command.Invert,"反转垂直视角"),new(Command.Back,"返回")],
+                new(Command.Settings,"游戏设置"),new(Command.Title,"返回主菜单")],
+            Screen.Options=>[new(Command.Sensitivity,"鼠标灵敏度"),new(Command.Invert,"反转垂直视角"),new(Command.Bindings,"键位设置"),new(Command.Back,"返回")],
             Screen.NewGame=>[new(Command.Cancel,"取消"),new(Command.Start,"开始新游戏")],
             Screen.Return=>[new(Command.Cancel,"取消"),new(Command.ConfirmReturn,"离开并返回主菜单")],
             _=>[]
@@ -141,6 +141,9 @@ public partial class Main
                 menuMessage=note;
                 break;
             case Command.Cancel: SwitchTo(screen==Screen.Return?Screen.Pause:Screen.Title); break;
+            case Command.Bindings:
+                screen=Screen.Controls;keyRow=0;recording=false;menuMessage="";
+                break;
             case Command.Back: SwitchTo(optionsParent); break;
             case Command.Sensitivity:
             case Command.Invert: ChangeOption(step); break;
@@ -150,6 +153,7 @@ public partial class Main
     private static Rect2 MenuRow(int i)=>new(104,376+i*78,434,64);
     private void MenuInput(InputEvent evt)
     {
+        if(screen==Screen.Controls){ BindInput(evt);return; }
         if(evt is InputEventKey {Pressed:true,Echo:false} key)
         {
             switch(key.Keycode)
@@ -181,6 +185,7 @@ public partial class Main
 
     private void DrawMenu()
     {
+        if(screen==Screen.Controls){DrawBindings();return;}
         var edge=new Color("06131b");
         var clear=new Color(edge,0);
         R(0,0,1600,900,TitleScene?"07162128":"04121ba0");
@@ -197,7 +202,7 @@ public partial class Main
         }
         T(169,107,"T I N Y S W E E T",21,Mint,true);
         string title=screen switch {
-            Screen.Title=>"第七避难所",Screen.Pause=>"游戏暂停",Screen.Options=>"视角设置",
+            Screen.Title=>"第七避难所",Screen.Pause=>"游戏暂停",Screen.Options=>"游戏设置",
             Screen.NewGame=>"开始新游戏？",_=>"返回主菜单？"};
         T(97,259,title,screen==Screen.Title?82:65,TextColor,true);
         string subtitle=screen switch {
@@ -237,6 +242,6 @@ public partial class Main
         }
         if(menuMessage!="") T(105,728,menuMessage,20,Gold);
         T(105,836,"↑ ↓   选择      Enter   确认"+(screen==Screen.Title?"":"      Esc   返回"),18,Dim);
-        T(1320,836,"v0.1.1    /    Windows",17,Dim,false,199,HorizontalAlignment.Right);
+        T(1320,836,"v0.2.0    /    Windows",17,Dim,false,199,HorizontalAlignment.Right);
     }
 }

@@ -35,6 +35,14 @@ func press(code):
     Input.parse_input_event(key)
     await process_frame
 
+func hold(code, down):
+    var key = InputEventKey.new()
+    key.keycode = code
+    key.physical_keycode = code
+    key.pressed = down
+    Input.parse_input_event(key)
+    await process_frame
+
 func click(x, y):
     var event = InputEventMouseButton.new()
     event.position = Vector2(x,y) * Vector2(root.size) / Vector2(1600,900)
@@ -59,6 +67,12 @@ func run():
         failure = true
     await press(KEY_RIGHT)
     await capture("options")
+    await click(271, 557)
+    await capture("bindings")
+    await click(433,451)
+    await press(KEY_J)
+    await capture("changed")
+    await press(KEY_ESCAPE)
     await press(KEY_ESCAPE)
     await click(268, 408)
     check_mode(Input.MOUSE_MODE_CAPTURED,"game")
@@ -77,5 +91,63 @@ func run():
     await capture("continue")
     await click(242, 404)
     check_mode(Input.MOUSE_MODE_CAPTURED,"continue")
+    await press(KEY_J)
+    await create_timer(0.28).timeout
+    await capture("jump")
+    await create_timer(0.55).timeout
+    await hold(KEY_CTRL, true)
+    await create_timer(0.25).timeout
+    await capture("crouch")
+    await hold(KEY_CTRL, false)
+    await hold(KEY_W,true)
+    await create_timer(3.3).timeout
+    await hold(KEY_W,false)
+    await capture("gate")
+    await press(KEY_E)
+    await create_timer(0.3).timeout
+    await capture("factory")
+    await press(KEY_F5)
+    var save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Raid.Active:
+        printerr("Expected to reach the factory by walking to the vault")
+        failure=true
+    await hold(KEY_A,true)
+    await create_timer(1.18).timeout
+    await hold(KEY_A,false)
+    await press(KEY_E)
+    await press(KEY_F5)
+    save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Raid.Collected != 1:
+        printerr("Expected one cache at ",save.PlayerX,", ",save.PlayerZ)
+        failure=true
+    await press(KEY_TAB)
+    await capture("loot")
+    await press(KEY_TAB)
+    await hold(KEY_D,true)
+    await create_timer(1.18).timeout
+    await hold(KEY_D,false)
+    await hold(KEY_S,true)
+    await create_timer(0.77).timeout
+    await hold(KEY_S,false)
+    await capture("exit")
+    await press(KEY_E)
+    await capture("home")
+    await press(KEY_F5)
+    save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Raid.Active or save.Items.size() != 1002:
+        printerr("Extraction failed ",save.PlayerX,", ",save.PlayerZ)
+        failure=true
+    # Load the latest pre-extraction backup in the disposable test directory.
+    var file=FileAccess.open("user://saves/world-v1.json",FileAccess.WRITE)
+    file.store_string(FileAccess.get_file_as_string("user://saves/world-v1.json.bak"))
+    file.close()
+    await press(KEY_F9)
+    await press(KEY_F5)
+    save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Raid.Active or save.Raid.Collected != 1 or save.Items.size() != 1001:
+        printerr("Reloaded factory changed")
+        failure=true
+    if not failure:
+        print("PASS rendered window: bindings, vault, pickup, extraction, site reload")
     await press(KEY_ESCAPE)
     quit(1 if failure else 0)

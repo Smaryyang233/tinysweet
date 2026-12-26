@@ -32,7 +32,7 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
-        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.1.1");
+        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.2.0");
         Engine.MaxFps=60;
         slot=ProjectSettings.GlobalizePath("user://saves/world-v1.json");
         AddChild(scene);
@@ -49,6 +49,7 @@ public partial class Main : Node2D
         if(bench==null)
         {
             ReadOptions();
+            Keys.Read();
             GetWindow().FocusExited+=FocusLost;
             GetWindow().FocusEntered+=FocusGained;
             SwitchTo(Screen.Title);
@@ -68,6 +69,7 @@ public partial class Main : Node2D
     private void ActionAt(int index)
     {
         if(bench!=null) return;
+        if(world.Raid.Active && index is 2 or 3 or 4) {note="外出期间按正常时间探索。";return;}
         if(index==0)
         {
             if(weekLeft>0) { weekLeft=0; clock.Paused=true; note="已停止快进。"; }
@@ -79,7 +81,7 @@ public partial class Main : Node2D
         }
         else if(index==4)
         {
-            if(weekLeft==0) { weekLeft=World.Week; note="正在模拟七天，按空格可中止。"; }
+            if(weekLeft==0) { weekLeft=World.Week; note=$"正在模拟七天，按 {Keys[Act.Pause]}可中止。"; }
         }
         else if(index==5 || index==6)
         {
@@ -89,19 +91,15 @@ public partial class Main : Node2D
                 else
                 {
                     world=Saves.Load(slot,out bool backup);
+                    scene.EnterWorld();scene.UpdateScene(world,0,phase,false);
                     weekLeft=0; clock=new Clock{Paused=true}; phase=0;
-                    note=backup?"主存档损坏，已恢复上一份备份。":"已读取进度，按空格继续。";
+                    note=backup?"主存档损坏，已恢复上一份备份。" :$"已读取进度，按 {Keys[Act.Pause]}继续。";
                 }
             }
             catch(Exception e) when(SaveError(e))
             { note=index==5?"保存失败，请检查磁盘空间和权限。":"找不到可用存档，当前进度已保留。"; }
         }
-        else if(index==7)
-        {
-            if(!scene.NearLan){ note="靠近中央圆环西侧的林岚，再按 E。";return; }
-            int owner=world.Items[1001].Owner;
-            if(world.Transfer(1001,owner,owner==0?1:0)) note=owner==0?"林岚收下了你的口粮。":"林岚把口粮还给了你。";
-        }
+        else if(index==7) Use();
     }
 
     public override void _Input(InputEvent evt)
@@ -119,18 +117,19 @@ public partial class Main : Node2D
             if(wheel.ButtonIndex==MouseButton.WheelUp) scene.Zoom(-.54f);
             if(wheel.ButtonIndex==MouseButton.WheelDown) scene.Zoom(.54f);
         }
-        if(evt is InputEventKey {Pressed:true,Echo:false} k)
+        if(evt is InputEventKey {Pressed:true,Echo:false,Keycode:Key.Escape})
         {
-            if(k.Keycode==Key.Tab || (k.Keycode==Key.Escape && details))
-            {
-                details=!details;
-                buttons.Clear();
-                SyncPointer();
-                return;
-            }
-            if(k.Keycode==Key.Escape) { SwitchTo(Screen.Pause);return; }
-            if(k.Keycode==Key.R && !details) scene.CenterView();
-            int index=k.Keycode switch { Key.Space=>0,Key.Key1=>1,Key.Key2=>2,Key.Key3=>3,Key.F7=>4,Key.F5=>5,Key.F9=>6,Key.E=>7,_=>-1 };
+            if(details){details=false;buttons.Clear();SyncPointer();}
+            else SwitchTo(Screen.Pause);
+            return;
+        }
+        if((!details || evt is InputEventKey) && Keys.Find(BindingMap.Code(evt)) is Act a)
+        {
+            if(a==Act.Panel) {details=!details;buttons.Clear();SyncPointer();return;}
+            if(!details && a==Act.ResetView) scene.CenterView();
+            if(!details && !clock.Paused && weekLeft==0 && a==Act.Jump) scene.Jump(world);
+            RaidAction(a);
+            int index=a switch { Act.Pause=>0,Act.Normal=>1,Act.Fast=>2,Act.Faster=>3,Act.Week=>4,Act.Save=>5,Act.Load=>6,Act.Use=>7,_=>-1 };
             if(index>=0) ActionAt(index);
         }
         if(details && evt is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left})
@@ -168,7 +167,7 @@ public partial class Main : Node2D
         else if(weekLeft>0)
         {
             world.Advance(10); weekLeft-=10; phase+=delta;
-            if(weekLeft==0) {clock.Paused=true;note="已推进七天。当前进度已暂停，可按 F5 保存。";}
+            if(weekLeft==0) {clock.Paused=true;note=$"已推进七天。当前进度已暂停，可按 {Keys[Act.Save]} 保存。";}
         }
         else
         {
@@ -176,7 +175,8 @@ public partial class Main : Node2D
             if(!clock.Paused) phase+=delta*Math.Min(3,clock.Speed);
         }
         noticeTime-=delta;
-        scene.UpdateScene(world,(float)delta,phase,LookEnabled && !clock.Paused && weekLeft==0);
+        scene.UpdateScene(world,clock.Paused || weekLeft>0?0:(float)delta,phase,LookEnabled && !clock.Paused && weekLeft==0);
+        if(world.Raid.Active && world.Raid.Health<=0) Extract(true);
         QueueRedraw();
     }
 
@@ -216,20 +216,26 @@ public partial class Main : Node2D
         string status=fast?$"快进  {100-weekLeft*100/World.Week}%":clock.Paused?"已暂停":$"×{clock.Speed}";
         R(30,27,314,82,"0b171eea");
         R(30,27,5,82,Mint);
-        T(55,65,"第七避难所",27,TextColor,true);
-        T(55,93,"B2  /  "+scene.Location,18,Mint,true);
-        T(254,65,"v0.1.1",18,Dim);
+        T(55,65,world.Raid.Active?"旧工厂":"第七避难所",27,TextColor,true);
+        T(55,93,(world.Raid.Active?"04  /  ":"B2  /  ")+scene.Location,18,Mint,true);
+        T(254,65,"v0.2.0",18,Dim);
         R(1257,27,313,82,"0b171eea");
         T(1280,64,$"第 {world.Day:00} 天",21,TextColor,true);
         T(1280,91,status,18,Mint,true);
         T(1387,84,$"{world.Time/60:00}:{world.Time%60:00}",43,Gold,true,154,HorizontalAlignment.Right);
         T(233,93,$"{Engine.GetFramesPerSecond()} FPS",15,Dim);
         buttons.Add((new Rect2(30,27,314,82),()=>{details=false;SyncPointer();}));
-        if(details) DrawPanel();
-        if(noticeTime>0 || scene.NearLan)
+        if(world.Raid.Active) DrawRaid();
+        else if(!details)
         {
-            bool held=world.Items[1001].Owner==0;
-            string msg=noticeTime>0?note:held?"[ E ]   把应急口粮交给林岚":"[ E ]   向林岚取回口粮";
+            R(30,123,314,43,"0b171ecb");
+            T(48,152,world.Crouched?"下蹲中":!world.Grounded?"腾空中":"前往 07 号闸门探索旧工厂",18,Gold,true);
+        }
+        if(details) {DrawPanel();DrawInventory();}
+        string prompt=Interaction();
+        if(noticeTime>0 || prompt!="")
+        {
+            string msg=noticeTime>0?note:$"[ {Keys[Act.Use]} ]   {prompt}";
             float x=details?540:800;
             float w=bold.GetStringSize(msg,HorizontalAlignment.Left,-1,20).X+52;
             R(x-w/2,749,w,47,"0b171ee5");
@@ -237,20 +243,20 @@ public partial class Main : Node2D
             if(noticeTime<=0) buttons.Add((new Rect2(x-w/2,749,w,47),()=>ActionAt(7)));
         }
         R(0,820,1600,80,"09161ded");
-        T(32,853,"W A S D  移动     Shift  快跑     鼠标  环视     滚轮  缩放     R  视角复位",18,TextColor,true);
-        T(32,879,"1 / 2 / 3   时间倍率        E   交互        Tab   居民与物品     Esc   菜单",17,Dim);
-        if(!details)
+        string k(Act act)=>Keys[act];
+        T(32,853,$"{k(Act.Forward)} {k(Act.Left)} {k(Act.Back)} {k(Act.Right)}   移动     {k(Act.Run)}   快跑     {k(Act.Jump)}   跳跃     {k(Act.Crouch)}   下蹲     {k(Act.ResetView)}   视角复位",18,TextColor,true,817);
+        T(32,879,$"{k(Act.Normal)} / {k(Act.Fast)} / {k(Act.Faster)}   时间倍率     {k(Act.Use)}   交互     {k(Act.Panel)}   居民与物品     Esc   菜单",17,Dim,false,817);
+        string time=fast?"中止":clock.Paused?"继续":"暂停";
+        void Hint(int x,int w,Act act,string label,int action)
         {
-            T(870,866,fast?"空格   中止":clock.Paused?"空格   继续":"空格   暂停",19,Dim,true);
-            T(1055,866,"F7   推进七天",19,Dim,true);
-            T(1250,866,"F5   保存",19,Dim,true);
-            T(1420,866,"F9   读档",19,Dim,true);
-            return;
+            if(details) Button(x,836,w,48,$"{label}  {k(act)}",action,action==0 && clock.Paused&&!fast);
+            else T(x,866,$"{k(act)}   {label}",18,Dim,true,w,HorizontalAlignment.Center);
         }
-        Button(868,836,166,48,fast?"中止  空格":clock.Paused?"继续  空格":"暂停  空格",0,clock.Paused&&!fast);
-        Button(1044,836,185,48,"推进七天  F7",4,fast);
-        Button(1239,836,154,48,"保存  F5",5);
-        Button(1403,836,165,48,"读档  F9",6);
+        Hint(868,166,Act.Pause,time,0);
+        if(world.Raid.Active) T(1044,866,"外出中",18,Dim,true,185,HorizontalAlignment.Center);
+        else Hint(1044,185,Act.Week,"推进七天",4);
+        Hint(1239,154,Act.Save,"保存",5);
+        Hint(1403,165,Act.Load,"读档",6);
     }
 
     private void DrawPanel()
@@ -276,7 +282,8 @@ public partial class Main : Node2D
         R(1156,667,34,5,"edcea0"); R(1159,641,28,20,"914a37");R(1167,647,12,7,"f3d69a");
         bool held=world.Items[1001].Owner==0;
         T(1227,644,"应急口粮",22,TextColor,true);T(1227,677,held?"持有人    你":"持有人    林岚",19,Dim);
-        Button(1138,708,388,53,held?"交给林岚    [ E ]":"取回口粮    [ E ]",7,true);
+        if(world.Raid.Active) T(1138,742,"返回避难所后可与林岚交接",18,Dim);
+        else Button(1138,708,388,53,held?$"交给林岚    [ {Keys[Act.Use]} ]":$"取回口粮    [ {Keys[Act.Use]} ]",7,true);
         T(1138,794,$"世界物品总数    {world.Items.Count:N0} 件",18,Dim);
     }
 }
