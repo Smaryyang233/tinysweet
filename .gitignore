@@ -1,0 +1,9 @@
+/.work/
+/artifacts/
+**/.godot/
+**/bin/
+**/obj/
+**/__pycache__/
+.vs/
+*.user
+~$*
