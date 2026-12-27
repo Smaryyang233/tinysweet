@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
@@ -18,7 +19,7 @@ namespace TinySweet.UnityGame.Editor
     /// - Master open-world scene (WorldMap_Master.unity, index 0)
     /// - Detailed additive sub-scene Settlement_00_Shelter07.unity (index 1) with named ModelSlots
     /// </summary>
-    public static class SceneBuilder
+    public static partial class SceneBuilder
     {
         public const string StartupScenePath = WorldMapCatalog.MasterScenePath;
         public const string Shelter07ScenePath = WorldMapCatalog.Shelter07ScenePath;
@@ -58,7 +59,8 @@ namespace TinySweet.UnityGame.Editor
             WastelandTextureGenerator.MaterialSet mats = WastelandTextureGenerator.GenerateAll();
 
             // 2. Humanoid Animator Controller & clips
-            AnimatorController survivorController = AnimatorBuilder.BuildSurvivorController();
+            AnimatorController survivorController = AssetDatabase.LoadAssetAtPath<AnimatorController>(AnimatorBuilder.ControllerPath)
+                ?? AnimatorBuilder.BuildSurvivorController();
 
             // 3. Wasteland post-processing VolumeProfile + active SSAO on PC_Renderer
             VolumeProfile wastelandProfile = CreateOrUpdateWastelandProfile();
@@ -124,11 +126,11 @@ namespace TinySweet.UnityGame.Editor
             ColorAdjustments colorAdj = GetOrAddVolumeComponent<ColorAdjustments>(profile);
             colorAdj.active = true;
             colorAdj.postExposure.overrideState = true;
-            colorAdj.postExposure.value = -0.15f;
+            colorAdj.postExposure.value = 0.80f;
             colorAdj.contrast.overrideState = true;
             colorAdj.contrast.value = 16.0f;
             colorAdj.saturation.overrideState = true;
-            colorAdj.saturation.value = -22.0f;
+            colorAdj.saturation.value = -6f;
             colorAdj.colorFilter.overrideState = true;
             colorAdj.colorFilter.value = new Color(0.95f, 0.96f, 0.98f, 1f);
             EditorUtility.SetDirty(colorAdj);
@@ -394,6 +396,7 @@ namespace TinySweet.UnityGame.Editor
             hud.Configure(runtime, controller);
 
             EditorSceneManager.MarkSceneDirty(scene);
+            PreserveInstalledModels(scene, StartupScenePath);
             if (!EditorSceneManager.SaveScene(scene, StartupScenePath))
             {
                 throw new InvalidOperationException($"Failed to save master scene {StartupScenePath}");
@@ -440,6 +443,12 @@ namespace TinySweet.UnityGame.Editor
             return rig;
         }
 
+        [MenuItem("TinySweet/Rebuild Shelter 07 with PBR and neighbors")]
+        public static void RebuildShelter()
+        {
+            BuildShelter07SubScene(WastelandTextureGenerator.GenerateAll());
+        }
+
         private static void BuildShelter07SubScene(WastelandTextureGenerator.MaterialSet mats)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -478,6 +487,7 @@ namespace TinySweet.UnityGame.Editor
                 {
                     // Skip columns that would crowd the market aisle or dorm doorway
                     if (Mathf.Abs(x) < 10f && z < -6f) continue;
+                    if (x == 9.2f && (z == 4f || z == 12f)) continue;
                     CreateBox($"Column_{x:0}_{z:0}", hall.transform, new Vector3(x, 3.1f, z), new Vector3(0.75f, 6.2f, 0.75f), mats.ConcreteWall, true);
                     CreateBox($"ColumnPlinth_{x:0}_{z:0}", hall.transform, new Vector3(x, 0.22f, z), new Vector3(1.05f, 0.44f, 1.05f), mats.ConcreteFloor, false);
                 }
@@ -654,11 +664,54 @@ namespace TinySweet.UnityGame.Editor
             CreateCylinder("GenMuffler", genSlot.PlaceholderRoot, new Vector3(-0.35f, 1.85f, -0.35f), new Vector3(0.32f, 0.85f, 0.32f), mats.RustedSteel, false, new Vector3(90f, 0f, 0f));
             CreateCylinder("FuelDrum", genSlot.PlaceholderRoot, new Vector3(-1.45f, 0.50f, -1.45f), new Vector3(0.62f, 0.50f, 0.62f), mats.RustedSteel, true);
 
+            BuildNeighborhood(root.transform, mats);
+            ModelSlotTool.BrightenShelter07IndoorLights();
             root.AddComponent<ShelterInterior>().Configure(kitchenSlot.transform, dormDoor.transform, dormSlot.transform);
             EditorSceneManager.MarkSceneDirty(scene);
+            PreserveInstalledModels(scene, Shelter07ScenePath);
             if (!EditorSceneManager.SaveScene(scene, Shelter07ScenePath))
             {
                 throw new InvalidOperationException($"Failed to save Shelter 07 sub-scene {Shelter07ScenePath}");
+            }
+        }
+
+        // Generated geometry can be rebuilt on a machine with local, untracked model
+        // overrides. Keep prefab links, placement, material overrides and the Humanoid.
+        private static void PreserveInstalledModels(Scene target, string path)
+        {
+            if (!System.IO.File.Exists(path)) return;
+            var previous = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            try
+            {
+                var roots = previous.GetRootGameObjects();
+                var slots = target.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<ModelSlot>())
+                    .ToDictionary(slot => slot.SlotId);
+                foreach (var old in roots.SelectMany(r => r.GetComponentsInChildren<ModelSlot>()))
+                {
+                    if (!old.IsReplaced || !slots.TryGetValue(old.SlotId, out var slot)) continue;
+                    while (old.CustomModelRoot.childCount > 0)
+                        old.CustomModelRoot.GetChild(0).SetParent(slot.CustomModelRoot, false);
+                    slot.SetPlaceholderVisualsActive(ModelSlotTool.MountSmallGatePanel(slot));
+                    slot.SourceAssetPath = old.SourceAssetPath;
+                    ModelSlotTool.EnsureUrpMaterials(slot.CustomModelRoot.gameObject, slot.SlotId);
+                    Debug.Log("TinySweet retained slot " + slot.SlotId + " " + slot.SourceAssetPath);
+                }
+                var mount = roots.SelectMany(r => r.GetComponentsInChildren<ThirdPersonController>())
+                    .FirstOrDefault()?.CharacterModelMount;
+                if (mount == null || mount.childCount == 0) return;
+                var player = target.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<ThirdPersonController>()).Single();
+                var model = mount.GetChild(0);
+                var position = model.localPosition;
+                var rotation = model.localRotation;
+                var scale = model.localScale;
+                player.AttachCharacterModel(model.gameObject);
+                model.SetLocalPositionAndRotation(position, rotation);
+                model.localScale = scale;
+                ModelSlotTool.EnsureUrpMaterials(model.gameObject, "survivor_player");
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(previous, true);
             }
         }
 
@@ -675,7 +728,9 @@ namespace TinySweet.UnityGame.Editor
             CreateCylinder("Post_BR", bay.transform, new Vector3(1.55f, 1.50f, 1.4f), new Vector3(0.08f, 1.50f, 0.08f), mats.RustedSteel, true);
 
             // Pitched worn olive/khaki canvas tarp awning
-            CreateBox("TarpAwning", bay.transform, new Vector3(0f, 2.86f, 0f), new Vector3(3.55f, 0.06f, 3.15f), mats.WornTarp, false, new Vector3(0f, 0f, 6f));
+            var tarp = name == "KitchenFrame" ? mats.WornTarp : mats.NavyTarp;
+            CreateBox("CanvasValance", bay.transform, new Vector3(-1.75f, 2.50f, 0), new Vector3(.05f, .38f, 3.15f), tarp, false);
+            CreateBox("TarpAwning", bay.transform, new Vector3(0f, 2.86f, 0f), new Vector3(3.55f, 0.06f, 3.15f), tarp, false, new Vector3(0f, 0f, 6f));
 
             // Counter table
             CreateBox("CounterTop", bay.transform, new Vector3(-1.15f, 0.88f, 0f), new Vector3(0.75f, 0.10f, 2.75f), mats.AgedWood, true);
@@ -694,7 +749,10 @@ namespace TinySweet.UnityGame.Editor
             lampRoot.transform.SetParent(parent, false);
             lampRoot.transform.localPosition = localPos;
 
-            CreateBox("FixtureShade", lampRoot.transform, new Vector3(0f, 0.10f, 0f), new Vector3(0.55f, 0.10f, 0.55f), mats.RustedSteel, false);
+            float drop = Mathf.Max(.15f, 5.4f - localPos.y);
+            CreateCylinder("Conduit", lampRoot.transform, new Vector3(0, .14f + drop/2, 0), new Vector3(.032f, drop/2, .032f), mats.BlastGate, false);
+            CreateCylinder("FixtureShade", lampRoot.transform, new Vector3(0, .11f, 0), new Vector3(.58f, .056f, .58f), mats.RustedSteel, false);
+            CreateCylinder("LampRim", lampRoot.transform, new Vector3(0, .055f, 0), new Vector3(.64f, .018f, .64f), mats.BlastGate, false);
             CreateBox("BulbEmissive", lampRoot.transform, new Vector3(0f, 0.0f, 0f), new Vector3(0.28f, 0.08f, 0.28f), mats.LampEmissive, false);
 
             var lightGo = new GameObject("PointLight");
@@ -702,7 +760,8 @@ namespace TinySweet.UnityGame.Editor
             lightGo.transform.localPosition = new Vector3(0f, -0.25f, 0f);
             var pt = lightGo.AddComponent<Light>();
             pt.type = LightType.Point;
-            pt.color = new Color(1.0f, 0.72f, 0.42f, 1f);
+            pt.color = name.StartsWith("HallLamp") ? new Color(1, .91f, .77f) :
+                name.StartsWith("Dorm") ? new Color(1, .67f, .32f) : new Color(1, .81f, .56f);
             pt.intensity = intensity;
             pt.range = range;
             pt.shadows = LightShadows.None;

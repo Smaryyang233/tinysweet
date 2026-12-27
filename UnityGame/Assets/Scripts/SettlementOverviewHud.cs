@@ -51,7 +51,19 @@ namespace TinySweet.UnityGame
         {
             Configure(runtime != null ? runtime : SocietyRuntime.Current,
                 playerController != null ? playerController : FindFirstObjectByType<ThirdPersonController>());
-            Lore = SettlementLore.Load();
+            try
+            {
+                Lore =
+#if UNITY_EDITOR
+                    SmokeLoreJson != null ? SettlementLore.Parse(SmokeLoreJson) :
+#endif
+                    SettlementLore.Load();
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"聚落资料加载失败 · {error.Message}");
+                Lore = Array.Empty<SettlementLore>();
+            }
         }
 
         private void OnDisable() => Close();
@@ -70,7 +82,7 @@ namespace TinySweet.UnityGame
             _messageUntil = Time.unscaledTime + 5;
         }
 
-        private void Show(Page page)
+        private void Show(Page page, bool preserveMessage = false)
         {
             if (!IsOpen)
             {
@@ -87,7 +99,29 @@ namespace TinySweet.UnityGame
             }
             CurrentPage = page;
             _scroll = _sideScroll = Vector2.zero;
-            _message = "";
+            if (!preserveMessage) _message = "";
+        }
+
+        // One resolver for both the prompt and E. Use the closest usable interaction,
+        // including the bed as a separate entrance. A tie favors the fixed station.
+        private Page? Target(out int id)
+        {
+            id = 0;
+            if (!Local || Sim.Town.Room) return null;
+            Page? result = CanTrade ? Page.Market : AtDoor ? Page.Home : (Page?)null;
+            float nearest = CanTrade ? Vector3.Distance(Position, Hall.Market) :
+                AtDoor ? Mathf.Min(Vector3.Distance(Position, Hall.Entrance), Vector3.Distance(Position, Hall.Bedside)) : 2.2f;
+            foreach (var neighbor in Hall.Residents)
+            {
+                if (neighbor == null || !neighbor.isActiveAndEnabled) continue;
+                neighbor.Refresh(Sim);
+                float distance = Vector3.Distance(Position, neighbor.transform.position);
+                if (distance >= nearest || distance > 2.2f) continue;
+                nearest = distance;
+                result = Page.Residents;
+                id = neighbor.Id;
+            }
+            return result;
         }
 
         private void Warp(Vector3 point)
@@ -106,7 +140,7 @@ namespace TinySweet.UnityGame
             if (!IsOpen) return;
             IsOpen = false;
             _restoreRoom = false;
-            if (runtime != null && Sim.Town.Room && Sim.ToggleRoom() && playerController != null
+            if (runtime != null && Sim != null && Sim.Town.Room && Sim.ToggleRoom() && playerController != null
                 && Hall != null && Hall.AtBed(Position))
                 Warp(Hall.Entrance + Vector3.forward * 1.2f);
             if (playerController != null) playerController.enabled = _priorMovement;
@@ -142,13 +176,20 @@ namespace TinySweet.UnityGame
                     break;
                 case Key.E:
                     if (IsOpen) break;
-                    if (CanTrade) Show(Page.Market);
-                    else if (AtDoor && Sim.ToggleRoom())
+                    Page? target = Target(out int id);
+                    if (target == Page.Residents)
+                    {
+                        SelectResident(id);
+                        SetDirectoryPage(0);
+                        Show(Page.Residents);
+                    }
+                    else if (target == Page.Market) Show(Page.Market);
+                    else if (target == Page.Home && Sim.ToggleRoom())
                     {
                         Warp(Hall.Bedside);
                         Show(Page.Home);
                     }
-                    else Notify("请靠近东侧炊事摊或南侧 07-B 宿舍门。");
+                    else Notify("请靠近街坊、东侧炊事摊或南侧 07-B 宿舍门。");
                     break;
                 case Key.T:
                     if (!IsOpen) runtime.AdvanceMinutes(shift ? 60 : 10);
@@ -165,11 +206,22 @@ namespace TinySweet.UnityGame
         {
             _restoreRoom = false;
             Warp(Hall.Bedside);
-            Show(Page.Home);
+            Show(Page.Home, preserveMessage: true);
         }
 
 #if UNITY_EDITOR
         public string SmokeSavePath { get; set; }
+        public string SmokeLoreJson { get; set; }
+        private bool _exitProbe;
+        public bool SmokeRestoredMatrix { get; private set; }
+        public void ProbeExitGUI()
+        {
+            var prior = GUI.matrix;
+            _exitProbe = true;
+            try { OnGUI(); }
+            catch (ExitGUIException) { SmokeRestoredMatrix = GUI.matrix == prior; }
+            finally { _exitProbe = false; }
+        }
 #endif
         private void SaveOrLoad(bool save)
         {
@@ -236,6 +288,7 @@ namespace TinySweet.UnityGame
         public void SelectResident(int id)
         {
             if (id < 1 || id > World.Population) return;
+            _item = 0;
             _resident = id;
             _message = "";
             _scroll = Vector2.zero;
@@ -243,6 +296,7 @@ namespace TinySweet.UnityGame
 
         public void SelectItem(long id)
         {
+            _message = "";
             _item = id > 0 && Sim.CanInquire(id) ? id : 0;
         }
 

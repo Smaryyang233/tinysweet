@@ -60,11 +60,16 @@ namespace TinySweet.UnityGame
             GUIUtility.ExitGUI();
         }
 
-        private string Hint()
+        public string Hint()
         {
-            if (Time.unscaledTime < _messageUntil && _message.Length > 0) return _message;
-            if (CanTrade) return "E   东侧市集   /   炊事摊、委托与收货";
-            if (AtDoor) return "E   进入 07-B 宿舍   /   休息与储物";
+            string notice = Time.unscaledTime < _messageUntil && _message.Length > 0 ? _message : "";
+            switch (Target(out int id))
+            {
+                case Page.Residents: return $"E   向{World.Neighbors[id - 1].Name}打听    {notice}";
+                case Page.Market: return "E   东侧市集   /   炊事摊、委托与收货    " + notice;
+                case Page.Home: return "E   进入 07-B 宿舍   /   休息与储物    " + notice;
+            }
+            if (notice.Length > 0) return notice;
             if (Hall == null || !Hall.IsBound) return "Tab   12 聚落总览与个人手记";
             return $"东侧炊事摊  {Vector3.Distance(Position, Hall.Market):0} m        南侧宿舍  {Vector3.Distance(Position, Hall.Entrance):0} m        靠近按 E";
         }
@@ -78,7 +83,22 @@ namespace TinySweet.UnityGame
             float width = Mathf.Min(Screen.width / scale - 32, 1150);
             float height = Mathf.Min(Screen.height / scale - 32, 800);
             Matrix4x4 previous = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            try
+            {
+                GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+#if UNITY_EDITOR
+                if (_exitProbe) GUIUtility.ExitGUI();
+#endif
+                DrawPanel(scale, width, height);
+            }
+            finally
+            {
+                GUI.matrix = previous;
+            }
+        }
+
+        private void DrawPanel(float scale, float width, float height)
+        {
             float x = (Screen.width / scale - width) * 0.5f;
             string area = runtime.NearbySettlementIndex >= 0 ? runtime.GetActiveSummary().Name : "荒原";
             string status = $"{area}     /     {Stamp(Sim.Minutes)}     /     {Sim.Credits} 券     /     今日净收 {Sim.TodayNet:+0;-0;0}";
@@ -122,7 +142,6 @@ namespace TinySweet.UnityGame
                 Line(_message.Length > 0 ? _message : "Tab 切换分页   /   Esc 返回   /   F5 保存   /   F9 读取");
                 GUILayout.EndArea();
             }
-            GUI.matrix = previous;
         }
 
         private void DrawSide()
@@ -297,6 +316,11 @@ namespace TinySweet.UnityGame
         private void DrawSettlement()
         {
             var s = runtime.Summaries[runtime.SelectedSettlementIndex];
+            if (s.Index >= Lore.Length)
+            {
+                Line("聚落资料暂不可用，按 Esc 返回。");
+                return;
+            }
             var lore = Lore[s.Index];
             Heading($"{s.Index:00}   {s.Name}   /   {s.RegionTag}   ({s.WorldPosition.x:0}, {s.WorldPosition.z:0}) m");
             Line(lore.geography);

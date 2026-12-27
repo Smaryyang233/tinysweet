@@ -76,7 +76,12 @@ namespace TinySweet.UnityGame.Editor
                 {
                     GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(playerPath);
                     ThirdPersonController controller = UnityEngine.Object.FindFirstObjectByType<ThirdPersonController>();
-                    if (modelAsset != null && controller != null)
+                    if (controller != null && controller.BoundAnimator != null && controller.BoundAnimator.isHuman)
+                    {
+                        // Keep an existing Mixamo avatar, controller and clip settings.
+                        EnsureUrpMaterials(controller.BoundAnimator.gameObject, "survivor_player");
+                    }
+                    else if (modelAsset != null && controller != null)
                     {
                         Selection.activeObject = modelAsset;
                         ApplySelectedCharacterModelToPlayer();
@@ -138,7 +143,7 @@ namespace TinySweet.UnityGame.Editor
             Debug.Log("ModelSlotTool: Boosted Shelter 07 indoor overhead lighting & wasteland exposure.");
         }
 
-        private static void BrightenShelter07IndoorLights()
+        internal static void BrightenShelter07IndoorLights()
         {
             foreach (Light l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
@@ -175,8 +180,8 @@ namespace TinySweet.UnityGame.Editor
                 ("Fill_MainHall_Center", new Vector3(0f, 6.2f, 0f), new Color(1.0f, 0.96f, 0.88f), 26f, 32f),
                 ("Fill_NorthGate", new Vector3(0f, 5.8f, 11.5f), new Color(0.95f, 0.97f, 1.0f), 22f, 26f),
                 ("Fill_EastMarket", new Vector3(9.5f, 5.4f, 1.0f), new Color(1.0f, 0.92f, 0.78f), 24f, 26f),
-                ("Fill_SouthDorm", new Vector3(0f, 5.2f, -9.5f), new Color(1.0f, 0.93f, 0.80f), 22f, 26f),
-                ("Fill_WestUtility", new Vector3(-9.0f, 5.4f, 1.0f), new Color(0.92f, 0.96f, 1.0f), 20f, 26f),
+                ("Fill_SouthDorm", new Vector3(0f, 5.2f, -9.5f), new Color(1.0f, 0.77f, 0.53f), 22f, 26f),
+                ("Fill_WestUtility", new Vector3(-9.0f, 5.4f, 1.0f), new Color(0.71f, 0.86f, 1.0f), 20f, 26f),
             };
 
             foreach (var (n, p, c, inten, rng) in lamps)
@@ -230,50 +235,33 @@ namespace TinySweet.UnityGame.Editor
         internal static void EnsureUrpMaterials(GameObject root, string slotId)
         {
             if (root == null) return;
-            string matPath = slotId switch
+            var upgrades = new Dictionary<Material, Material>();
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
-                "gate_07" => "Assets/Materials/Wasteland/Mat_BlastGate.mat",
-                "kitchen_stall" => "Assets/Materials/Wasteland/Mat_AgedWood.mat",
-                "supply_crate" => "Assets/Materials/Wasteland/Mat_RustedSteel.mat",
-                "dorm_bunk_locker" => "Assets/Materials/Wasteland/Mat_ConcreteWall.mat",
-                "diesel_generator" => "Assets/Materials/Wasteland/Mat_RustedSteel.mat",
-                "survivor_player" => "Assets/Materials/Wasteland/Mat_SurvivorJacket.mat",
-                _ => "Assets/Materials/Wasteland/Mat_ConcreteWall.mat"
-            };
-            Material fallbackMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
-            if (fallbackMat == null)
-            {
-                Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
-                if (urpLit != null)
-                {
-                    fallbackMat = new Material(urpLit) { color = new Color(0.62f, 0.60f, 0.57f, 1f) };
-                }
-            }
-            if (fallbackMat == null) return;
-
-            Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
-            foreach (Renderer r in renderers)
-            {
-                if (r == null) continue;
-                Material[] mats = r.sharedMaterials;
+                var materials = renderer.sharedMaterials;
                 bool changed = false;
-                for (int i = 0; i < mats.Length; i++)
+                for (int i = 0; i < materials.Length; i++)
                 {
-                    Material m = mats[i];
-                    bool invalid = m == null || m.shader == null ||
-                        m.shader.name.Contains("Error") ||
-                        !m.shader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
-                    if (invalid)
+                    var source = materials[i];
+                    if (source == null)
                     {
-                        mats[i] = fallbackMat;
-                        changed = true;
+                        materials[i] = AssetDatabase.LoadAssetAtPath<Material>(
+                            "Assets/Materials/Wasteland/Mat_Canvas.mat");
                     }
+                    else
+                    {
+                        if (PaintMaterial.IsCompatible(source)) continue;
+                        if (!upgrades.TryGetValue(source, out var lit))
+                            upgrades[source] = lit = PaintMaterial.Upgrade(source);
+                        materials[i] = lit;
+                    }
+                    changed = true;
                 }
-                if (changed)
-                {
-                    r.sharedMaterials = mats;
-                    EditorUtility.SetDirty(r);
-                }
+                if (!changed) continue;
+                Undo.RecordObject(renderer, "Upgrade " + slotId + " materials");
+                renderer.sharedMaterials = materials;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+                EditorUtility.SetDirty(renderer);
             }
         }
 
@@ -460,6 +448,7 @@ namespace TinySweet.UnityGame.Editor
                 Undo.RecordObject(controller.FallbackVisualRoot.gameObject, undoName);
             }
 
+            EnsureUrpMaterials(instance, "survivor_player");
             controller.AttachCharacterModel(instance);
             EditorUtility.SetDirty(controller);
             EditorSceneManager.MarkSceneDirty(controller.gameObject.scene);
@@ -520,13 +509,36 @@ namespace TinySweet.UnityGame.Editor
             slot.AlignAndFitInstance(instance);
             EnsureUrpMaterials(instance, slot.SlotId);
 
-            SetPlaceholderVisualsActiveWithUndo(slot, false, undoName);
+            SetPlaceholderVisualsActiveWithUndo(slot, MountSmallGatePanel(slot), undoName);
             Undo.RecordObject(slot, undoName);
             slot.SourceAssetPath = assetPath;
 
             EditorUtility.SetDirty(slot);
             EditorSceneManager.MarkSceneDirty(slot.gameObject.scene);
             Debug.Log($"ModelSlotTool: Replaced slot '{slot.SlotId}' with '{assetPath}'.");
+            return true;
+        }
+
+        // A closed, single-panel GLB can fit the depth of the rail but be far too
+        // small to span the portal. Seat it on the left leaf, out of the walkable gap.
+        internal static bool MountSmallGatePanel(ModelSlot slot)
+        {
+            if (slot.SlotId != "gate_07" || !slot.IsReplaced || !slot.FitToPlaceholderBounds ||
+                slot.CustomModelRoot.childCount != 1 || slot.PlaceholderRoot == null) return false;
+            var leaf = slot.PlaceholderRoot.Find("BlastLeaf_L");
+            if (leaf == null) return false;
+            var model = slot.CustomModelRoot.GetChild(0);
+            var parts = model.GetComponentsInChildren<Renderer>(true);
+            if (parts.Length == 0) return false;
+            Bounds bounds = parts[0].bounds;
+            foreach (var part in parts) bounds.Encapsulate(part.bounds);
+            var seat = leaf.position - slot.transform.forward * .46f;
+            if (Vector3.Distance(bounds.center, seat) < .01f) return true;
+            if (bounds.size.x > 2.25f || bounds.size.y > 2.05f ||
+                Vector3.Distance(bounds.center - Vector3.up * bounds.extents.y, slot.transform.position) > .1f) return false;
+            model.position += seat - bounds.center;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(model);
+            Debug.Log("TinySweet retained small gate panel on left leaf, central aisle clear");
             return true;
         }
 

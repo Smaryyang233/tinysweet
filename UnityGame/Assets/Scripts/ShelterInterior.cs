@@ -22,7 +22,28 @@ namespace TinySweet.UnityGame
             bunk = locker;
         }
 
-        private void OnEnable() => Current = this;
+        public ShelterResident[] Residents { get; private set; } = System.Array.Empty<ShelterResident>();
+        private Font _face;
+
+        private void OnEnable()
+        {
+            Current = this;
+            Residents = GetComponentsInChildren<ShelterResident>();
+            if (_face == null)
+                _face = Font.CreateDynamicFontFromOSFont(new[] {
+                    "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "DengXian",
+                    "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei"
+                }, 64);
+            foreach (var label in GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                label.font = _face;
+        }
+
+        private void OnDestroy()
+        {
+            if (_face != null) Destroy(_face);
+            _face = null;
+        }
+
         private void OnDisable()
         {
             if (Current == this) Current = null;

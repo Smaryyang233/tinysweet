@@ -11,6 +11,15 @@ using Page = TinySweet.UnityGame.SettlementOverviewHud.Page;
 
 namespace TinySweet.UnityGame.Editor
 {
+    internal sealed class HudSmokeWindow : UnityEditor.EditorWindow
+    {
+        public SettlementOverviewHud Hud;
+        private void OnGUI()
+        {
+            if (Event.current.type == EventType.ExecuteCommand && Event.current.commandName == "TestExitGUI") Hud.ProbeExitGUI();
+        }
+    }
+
     public static partial class CoreSmoke
     {
         private static IEnumerator _gameplay;
@@ -56,6 +65,37 @@ namespace TinySweet.UnityGame.Editor
             var keyboard = InputSystem.AddDevice<Keyboard>();
             try
             {
+                var probe = new GameObject("LoreFailureProbe");
+                var fallback = probe.AddComponent<SettlementOverviewHud>();
+                fallback.Configure(_runtime, _controller);
+                fallback.SmokeLoreJson = "  ";
+                yield return null;
+                yield return null;
+                Check(fallback.Lore?.Length == 0, "Lore fallback unavailable");
+                {
+                    // A batch editor has no Game view. Dispatch a real IMGUI event to the HUD.
+                    var window = ScriptableObject.CreateInstance<HudSmokeWindow>();
+                    try
+                    {
+                        window.Hud = fallback;
+                        window.ShowUtility();
+                        window.SendEvent(new Event { type = EventType.ExecuteCommand, commandName = "TestExitGUI" });
+                    }
+                    finally { window.Close(); }
+                }
+                Check(fallback.SmokeRestoredMatrix, "ExitGUI matrix restoration");
+                fallback.HandleKey(Key.Tab);
+                Check(fallback.IsOpen && !_controller.enabled, "Fallback panel cannot open");
+                var uninitialized = new GameObject("UninitializedWorld");
+                uninitialized.SetActive(false);
+                var emptyRuntime = uninitialized.AddComponent<SocietyRuntime>();
+                Check(emptyRuntime.World == null, "Null world fixture");
+                fallback.Configure(emptyRuntime, _controller);
+                fallback.HandleKey(Key.Escape);
+                Check(_controller.enabled && !fallback.IsOpen, "Null world trapped movement");
+                UnityEngine.Object.DestroyImmediate(probe);
+                UnityEngine.Object.DestroyImmediate(uninitialized);
+                Debug.Log("TinySweet PASS HudRecovery blankLore Start Tab Esc nullWorld ExitGUI matrixRestored=True");
                 var priorLock = Cursor.lockState;
                 bool priorVisible = Cursor.visible;
                 hud.HandleKey(Key.E);
@@ -66,8 +106,29 @@ namespace TinySweet.UnityGame.Editor
                 Check(!hud.Trade(Deal.Sleep) && !hud.MoveLocker(1001, true), "Remote dorm access");
                 hud.HandleKey(Key.Escape);
 
+                var people = hall.Residents.OrderBy(r => r.Id).ToArray();
+                foreach (var person in people)
+                {
+                    person.Refresh(world);
+                    WalkUp(person.transform.position + person.transform.forward * .7f);
+                    Check(hud.Hint().Contains(World.Neighbors[person.Id - 1].Name), "E prompt target " + person.Id);
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                    yield return null;
+                    yield return null;
+                    Check(hud.IsOpen && hud.CurrentPage == Page.Residents && hud.SelectedResident == person.Id &&
+                        hud.SelectedItem == 0 && hud.Ask(Topic.Lost) == null && world.Journal.Count == 0,
+                        "E quick inquiry identity, privacy or duplicate input " + person.Id);
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    hud.Close();
+                    yield return null;
+                }
+                Debug.Log("TinySweet PASS ResidentE keyEvents=6 prompts=6 noAutoInquiry=True");
+                Vector3 resting = people[3].transform.position;
+                foreach (var frame in CaptureViews(camera)) yield return frame;
+
                 // Reachable aisle beside the structural column, in front of the actual kitchen counter.
                 WalkUp(hall.Market + new Vector3(-1.2f, 0, -1.4f));
+                Check(hud.Hint().Contains("东侧市集"), "Kitchen E target lost");
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E, Key.W));
                 yield return null;
                 yield return null;
@@ -89,6 +150,9 @@ namespace TinySweet.UnityGame.Editor
                 Check(!world.Working(3) && hud.Trade(Deal.Parts) && world.Have(Goods.Parts) == 1 &&
                     hud.Trade(Deal.Repair) && world.Town.Stove && world.Working(3) && hud.ShiftLine(0).Contains("厨房备餐"),
                     "Parts, stove repair or shift transition");
+                people[3].Refresh(world);
+                Check(people[3].transform.position != resting && people[3].Badge.text.Contains("采购送货"),
+                    "Courier did not go to work");
                 Check(hud.Trade(Deal.Greens) && hud.Trade(Deal.Water) && hud.Trade(Deal.Cook) &&
                     world.Have(Goods.Stew) == 1, "Market cooking");
                 Check(hud.Trade(Deal.Help) && world.Town.Trusted && firstBulletin != world.Bulletin, "Delivery commission");
@@ -115,6 +179,8 @@ namespace TinySweet.UnityGame.Editor
                 Check(hud.Trade(Deal.Sleep) && world.Day == 2 && world.Time == 420 && money - world.Credits == 12 &&
                     world.Town.Book.Any(e => e.Change == -12 && e.Text.Contains("床位与伙食")) &&
                     world.Substitute && hud.ShiftLine(1).Contains("请病假"), "Overnight settlement / next day shifts");
+                people[1].Refresh(world);
+                Check(people[1].Badge.text.Contains("请病假") && people[1].transform.position.x < 0, "Clinic leave");
                 Debug.Log($"TinySweet PASS Dorm07B E locker store/recover day={world.Day} 07:00 fee=12 ledger={world.Town.Book.Count} substitute=True");
                 yield return null;
 
@@ -172,6 +238,42 @@ namespace TinySweet.UnityGame.Editor
                 Debug.Log($"TinySweet PASS Saves F5 F9 v5 .bak damagedPair v4->v5 digest={digest}");
 
                 VerifyInquiryIsolation(hud, path);
+                hud.Close();
+                foreach (bool backup in new[] { false, true })
+                {
+                    WalkUp(hall.Entrance + Vector3.forward);
+                    Check(hud.Hint().Contains("07-B"), "Dorm E prompt target");
+                    hud.HandleKey(Key.E);
+                    Check(hud.CanUseRoom, "Remote save setup");
+                    hud.HandleKey(Key.F5);
+                    if (backup)
+                    {
+                        hud.HandleKey(Key.F5);
+                        File.WriteAllText(path, "{");
+                    }
+                    hud.Close();
+                    Font owned = hall.Residents[0].Badge.font;
+                    WalkUp(WorldMapCatalog.GetSettlement(1).WorldPosition);
+                    _streamer.EvaluateStreaming();
+                    float deadline = Time.realtimeSinceStartup + 30;
+                    while (_streamer.IsBusy || hall != null || owned != null)
+                    {
+                        Check(Time.realtimeSinceStartup < deadline, "Scene or badge font leaked on unload");
+                        yield return null;
+                    }
+                    hud.HandleKey(Key.F9);
+                    _streamer.EvaluateStreaming();
+                    while (!hud.CanUseRoom || !hud.IsOpen || _streamer.IsBusy)
+                    {
+                        Check(Time.realtimeSinceStartup < deadline, "Remote F9 restore timeout");
+                        yield return null;
+                    }
+                    hall = ShelterInterior.Current;
+                    Check(hud.CurrentPage == Page.Home && hud.Message.Contains(backup ? "已从 .bak" : "已读取"),
+                        "RestoreRoom lost notification");
+                    hud.Close();
+                }
+                Debug.Log("TinySweet PASS RemoteF9 dorm normal+backup notices retained fontReleased=True");
                 yield return null;
             }
             finally
@@ -194,6 +296,11 @@ namespace TinySweet.UnityGame.Editor
             hud.HandleKey(Key.E);
             Check(hud.Trade(Deal.Wait) && world.Time == 480 && world.VegOpen &&
                 hud.Trade(Deal.Greens) && hud.Trade(Deal.Water) && hud.Trade(Deal.Cook), "Substitute cooking");
+            var substitute = hall.Residents.Single(p => p.Id == 4);
+            substitute.Refresh(world);
+            Check(substitute.transform.localPosition == ShelterResident.VegetableStand &&
+                substitute.Badge.text.Contains("代守菜摊"), "Substitute missing from vegetable stand");
+            Debug.Log("TinySweet PASS Shifts courierRestToWork clinicLeave substituteStand");
             hud.Close();
             WalkUp(hall.Entrance + Vector3.forward);
             hud.HandleKey(Key.E);
@@ -236,9 +343,14 @@ namespace TinySweet.UnityGame.Editor
             _runtime.AdvanceMinutes(720);
             Check(w.Root(gun) == Gear.Shop && w.Root(hat) == Gear.Shop, "Two unseen sales expected");
             Saves.Save(w, path);
-            hud.HandleKey(Key.Tab);
-            hud.HandleKey(Key.Tab);
-            hud.HandleKey(Key.Tab);
+            var target = ShelterInterior.Current.Residents.Single(r => r.Id == 3);
+            target.Refresh(w);
+            WalkUp(target.transform.position + target.transform.forward * .6f);
+            hud.HandleKey(Key.E);
+            Check(hud.SelectedResident == 3 && hud.CurrentPage == Page.Residents, "Lost property E target");
+            hud.SelectItem(hat);
+            hud.SelectResident(1);
+            Check(hud.SelectedItem == 0 && hud.Ask(Topic.Lost) == null && hud.Message == "", "Lost selection leaked on switch");
             hud.SelectResident(3);
             foreach (long invalid in new long[] { 0, -1, 1001, long.MaxValue })
             {

@@ -30,7 +30,15 @@ namespace TinySweet.UnityGame
         public static SettlementLore[] Load()
         {
             var path = Path.Combine(Application.streamingAssetsPath, "lore", "settlements-12.json");
-            var records = JsonUtility.FromJson<Catalog>(File.ReadAllText(path)).settlements.OrderBy(s => s.id).ToArray();
+            return Parse(File.ReadAllText(path));
+        }
+
+        public static SettlementLore[] Parse(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("聚落资料为空");
+            var entries = JsonUtility.FromJson<Catalog>(json)?.settlements;
+            if (entries == null || entries.Any(s => s == null)) throw new InvalidDataException("聚落资料缺失");
+            var records = entries.OrderBy(s => s.id).ToArray();
             if (records.Length != World.SettlementNames.Count)
                 throw new InvalidDataException("聚落数量不匹配");
 

@@ -25,6 +25,8 @@ namespace TinySweet.UnityGame.Editor
             public Material BlastGate;
             public Material WastelandGround;
             public Material WornTarp;
+            public Material NavyTarp;
+            public Material[] Coats;
             public Material AgedWood;
             public Material HazardCurb;
             public Material LampEmissive;
@@ -34,6 +36,9 @@ namespace TinySweet.UnityGame.Editor
             public Material SurvivorBoots;
             public Material BeaconLamp;
         }
+
+        private static Color Pigment(int rgb) =>
+            new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 
         private enum SurfacePattern
         {
@@ -85,9 +90,9 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_ConcreteWall",
                     Pattern = SurfacePattern.ConcreteWall,
                     Seed = 1101,
-                    BaseA = new Color(0.35f, 0.36f, 0.34f, 1f),
-                    BaseB = new Color(0.24f, 0.25f, 0.23f, 1f),
-                    Accent = new Color(0.18f, 0.19f, 0.17f, 1f),
+                    BaseA = Pigment(0xaaa799),
+                    BaseB = Pigment(0x686e68),
+                    Accent = Pigment(0x515e35),
                     MetallicMin = 0.0f, MetallicMax = 0.04f,
                     SmoothMin = 0.08f, SmoothMax = 0.22f,
                     BumpScale = 0.85f,
@@ -99,9 +104,9 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_ConcreteFloor",
                     Pattern = SurfacePattern.ConcreteFloor,
                     Seed = 2203,
-                    BaseA = new Color(0.30f, 0.31f, 0.29f, 1f),
-                    BaseB = new Color(0.20f, 0.20f, 0.19f, 1f),
-                    Accent = new Color(0.14f, 0.13f, 0.11f, 1f),
+                    BaseA = Pigment(0x878578),
+                    BaseB = Pigment(0x555b58),
+                    Accent = Pigment(0x38342c),
                     MetallicMin = 0.0f, MetallicMax = 0.05f,
                     SmoothMin = 0.10f, SmoothMax = 0.26f,
                     BumpScale = 0.90f,
@@ -113,9 +118,9 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_ShelterTile",
                     Pattern = SurfacePattern.ShelterTile,
                     Seed = 3307,
-                    BaseA = new Color(0.34f, 0.35f, 0.33f, 1f),
-                    BaseB = new Color(0.25f, 0.26f, 0.25f, 1f),
-                    Accent = new Color(0.16f, 0.16f, 0.15f, 1f),
+                    BaseA = Pigment(0x878272),
+                    BaseB = Pigment(0x5d6665),
+                    Accent = Pigment(0x383733),
                     MetallicMin = 0.0f, MetallicMax = 0.06f,
                     SmoothMin = 0.14f, SmoothMax = 0.30f,
                     BumpScale = 0.70f,
@@ -127,10 +132,10 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_RustedSteel",
                     Pattern = SurfacePattern.RustedSteel,
                     Seed = 4409,
-                    BaseA = new Color(0.24f, 0.25f, 0.26f, 1f),
-                    BaseB = new Color(0.16f, 0.17f, 0.18f, 1f),
-                    Accent = new Color(0.34f, 0.18f, 0.10f, 1f),
-                    MetallicMin = 0.35f, MetallicMax = 0.82f,
+                    BaseA = Pigment(0xd26c34),
+                    BaseB = Pigment(0x823826),
+                    Accent = Pigment(0x4c4541),
+                    MetallicMin = 0.03f, MetallicMax = 0.75f,
                     SmoothMin = 0.14f, SmoothMax = 0.42f,
                     BumpScale = 0.95f,
                     Tiling = new Vector2(2f, 2f)
@@ -141,10 +146,10 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_BlastGate",
                     Pattern = SurfacePattern.BlastGate,
                     Seed = 5519,
-                    BaseA = new Color(0.22f, 0.24f, 0.25f, 1f),
-                    BaseB = new Color(0.15f, 0.16f, 0.17f, 1f),
-                    Accent = new Color(0.32f, 0.17f, 0.10f, 1f),
-                    MetallicMin = 0.45f, MetallicMax = 0.88f,
+                    BaseA = Pigment(0x61767b),
+                    BaseB = Pigment(0x36464e),
+                    Accent = Pigment(0xae522d),
+                    MetallicMin = 0.14f, MetallicMax = 0.78f,
                     SmoothMin = 0.16f, SmoothMax = 0.40f,
                     BumpScale = 1.15f,
                     Tiling = new Vector2(2f, 2f)
@@ -169,9 +174,9 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_WornTarp",
                     Pattern = SurfacePattern.WornTarp,
                     Seed = 7741,
-                    BaseA = new Color(0.30f, 0.32f, 0.24f, 1f),
-                    BaseB = new Color(0.21f, 0.22f, 0.17f, 1f),
-                    Accent = new Color(0.25f, 0.23f, 0.18f, 1f),
+                    BaseA = Pigment(0x829056),
+                    BaseB = Pigment(0x445235),
+                    Accent = Pigment(0xb29a69),
                     MetallicMin = 0.0f, MetallicMax = 0.02f,
                     SmoothMin = 0.05f, SmoothMax = 0.14f,
                     BumpScale = 0.75f,
@@ -183,9 +188,9 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_AgedWood",
                     Pattern = SurfacePattern.AgedWood,
                     Seed = 8861,
-                    BaseA = new Color(0.33f, 0.26f, 0.18f, 1f),
-                    BaseB = new Color(0.21f, 0.16f, 0.11f, 1f),
-                    Accent = new Color(0.15f, 0.12f, 0.09f, 1f),
+                    BaseA = Pigment(0xc18a54),
+                    BaseB = Pigment(0x794126),
+                    Accent = Pigment(0x4a311b),
                     MetallicMin = 0.0f, MetallicMax = 0.02f,
                     SmoothMin = 0.07f, SmoothMax = 0.18f,
                     BumpScale = 0.90f,
@@ -197,15 +202,30 @@ namespace TinySweet.UnityGame.Editor
                     MaterialName = "Mat_HazardCurb",
                     Pattern = SurfacePattern.HazardCurb,
                     Seed = 9973,
-                    BaseA = new Color(0.50f, 0.40f, 0.16f, 1f),
-                    BaseB = new Color(0.16f, 0.16f, 0.15f, 1f),
-                    Accent = new Color(0.29f, 0.29f, 0.27f, 1f),
+                    BaseA = Pigment(0xe4b341),
+                    BaseB = Pigment(0x282726),
+                    Accent = Pigment(0x706659),
                     MetallicMin = 0.0f, MetallicMax = 0.05f,
                     SmoothMin = 0.08f, SmoothMax = 0.20f,
                     BumpScale = 0.75f,
                     Tiling = new Vector2(3f, 1f)
                 }
             };
+
+            var cloth = Array.Find(specs, s => s.Pattern == SurfacePattern.WornTarp);
+            cloth.Key = "NavyTarp";
+            cloth.MaterialName = "Mat_NavyTarp";
+            cloth.BaseA = Pigment(0x416883);
+            cloth.BaseB = Pigment(0x182f49);
+            cloth.Accent = Pigment(0x799399);
+            cloth.Seed += 31;
+            var canvas = cloth;
+            canvas.Key = "Canvas";
+            canvas.MaterialName = "Mat_Canvas";
+            canvas.BaseA = Pigment(0xfbf5e5);
+            canvas.BaseB = Pigment(0xbab1a6);
+            canvas.Accent = Pigment(0x726755);
+            specs = new List<SurfaceSpec>(specs) { cloth, canvas }.ToArray();
 
             // Step 1: Write deterministic PNG files to disk
             var pendingTexturePaths = new List<(string albedo, string normal, string mask)>(specs.Length);
@@ -300,6 +320,15 @@ namespace TinySweet.UnityGame.Editor
                     emissive: new Color(1.35f, 0.85f, 0.35f, 1f))
             };
 
+            result.NavyTarp = mats["Mat_NavyTarp"];
+            int[] dyes = { 0xc55435, 0x81a357, 0x457fa6, 0xe1a13c, 0xe4e5d6, 0x804865 };
+            result.Coats = new Material[dyes.Length];
+            var fabric = mats["Mat_Canvas"];
+            for (int i = 0; i < dyes.Length; i++)
+                result.Coats[i] = CreateOrUpdatePbrMaterial($"{MaterialsFolder}/Mat_Coat_{i+1}.mat", Pigment(dyes[i]),
+                    (Texture2D)fabric.GetTexture("_BaseMap"), (Texture2D)fabric.GetTexture("_BumpMap"),
+                    (Texture2D)fabric.GetTexture("_MetallicGlossMap"), .58f, 0, 1, Vector2.one, null);
+
             AssetDatabase.SaveAssets();
             return result;
         }
@@ -332,8 +361,11 @@ namespace TinySweet.UnityGame.Editor
                             // Horizontal formwork seam + vertical rain streaks + tie holes
                             float seamY = Mathf.Abs(((v * 2f) % 1f) - 0.5f);
                             float seam = seamY > 0.485f ? 1f : 0f;
-                            float streak = PeriodicFbm(u * 3f, v * 0.5f, 12, 2, spec.Seed + 313);
-                            float grime = Mathf.SmoothStep(0.55f, 0.82f, streak) * 0.38f;
+                            float streak = PeriodicFbm(u * 6f, v, 12, 2, spec.Seed + 313);
+                            float wet = Mathf.InverseLerp(.46f, .78f, .65f * streak + .35f * nCoarse);
+                            float grime = wet * .48f + Mathf.InverseLerp(.62f, .74f, h + seam * .1f) * .68f;
+                            smoothT = wet;
+                            col *= 1f - .23f * wet;
                             col = Color.Lerp(col, spec.Accent, grime + seam * 0.45f);
                             // Tie holes in 2x2 grid
                             float gx = ((u * 2f) % 1f) - 0.5f;
@@ -353,7 +385,7 @@ namespace TinySweet.UnityGame.Editor
                             float jx = Mathf.Abs(((u * 2f) % 1f) - 0.5f);
                             float jy = Mathf.Abs(((v * 2f) % 1f) - 0.5f);
                             float joint = (jx > 0.488f || jy > 0.488f) ? 1f : 0f;
-                            float oil = Mathf.SmoothStep(0.62f, 0.85f, PeriodicFbm(u, v, 3, 2, spec.Seed + 419));
+                            float oil = Mathf.InverseLerp(0.62f, 0.85f, PeriodicFbm(u, v, 3, 2, spec.Seed + 419));
                             col = Color.Lerp(col, spec.Accent, oil * 0.50f + joint * 0.52f);
                             h -= joint * 0.32f;
                             smoothT = Mathf.Lerp(smoothT, 0.85f, oil * 0.55f);
@@ -376,11 +408,11 @@ namespace TinySweet.UnityGame.Editor
                         case SurfacePattern.RustedSteel:
                         {
                             float brush = PeriodicValueNoise(u * 8f, v * 64f, 64, spec.Seed + 607);
-                            float rustMask = Mathf.SmoothStep(0.48f, 0.74f, nCoarse * 0.7f + nFine * 0.3f);
+                            float rustMask = Mathf.InverseLerp(0.53f, 0.69f, h);
                             col = Color.Lerp(col, spec.Accent, rustMask * 0.82f);
                             col *= 0.90f + 0.16f * brush;
-                            metalT = Mathf.Lerp(0.95f, 0.10f, rustMask);
-                            smoothT = Mathf.Lerp(0.80f, 0.12f, rustMask);
+                            metalT = Mathf.Lerp(0.05f, 0.95f, rustMask);
+                            smoothT = Mathf.Lerp(0.18f, 0.80f, rustMask);
                             h = h * 0.55f + rustMask * 0.25f + brush * 0.10f;
                             break;
                         }
@@ -389,7 +421,7 @@ namespace TinySweet.UnityGame.Editor
                             // Heavy corrugated steel panels + rivet bands + rust patches
                             float rib = Mathf.Sin(v * Mathf.PI * 16f) * 0.5f + 0.5f;
                             float panelSeam = Mathf.Abs(((u * 2f) % 1f) - 0.5f) > 0.48f ? 1f : 0f;
-                            float rustMask = Mathf.SmoothStep(0.56f, 0.80f, nCoarse * 0.65f + nFine * 0.35f);
+                            float rustMask = Mathf.InverseLerp(0.56f, 0.80f, nCoarse * 0.65f + nFine * 0.35f);
                             col = Color.Lerp(spec.BaseB, spec.BaseA, 0.35f + 0.65f * rib);
                             col = Color.Lerp(col, spec.Accent, rustMask * 0.78f);
                             col *= 1f - panelSeam * 0.38f;
@@ -413,7 +445,7 @@ namespace TinySweet.UnityGame.Editor
                             float weaveX = Mathf.Sin(u * Mathf.PI * 64f) * 0.5f + 0.5f;
                             float weaveY = Mathf.Sin(v * Mathf.PI * 64f) * 0.5f + 0.5f;
                             float weave = (weaveX * 0.5f + weaveY * 0.5f);
-                            float fold = PeriodicFbm(u * 1.5f, v * 2.5f, 4, 2, spec.Seed + 811);
+                            float fold = PeriodicFbm(u * 2f, v * 3f, 4, 2, spec.Seed + 811);
                             col = Color.Lerp(col, spec.Accent, (1f - fold) * 0.32f);
                             col *= 0.92f + 0.14f * weave;
                             h = fold * 0.55f + weave * 0.25f + nFine * 0.20f;
@@ -425,7 +457,7 @@ namespace TinySweet.UnityGame.Editor
                             float plankSeam = (plankCoord < 0.04f || plankCoord > 0.96f) ? 1f : 0f;
                             int plankId = Mathf.FloorToInt(v * 6f);
                             float plankTone = Hash2(plankId, 17, spec.Seed + 907);
-                            float grain = PeriodicFbm(u * 1.5f, v * 12f + plankTone * 3f, 8, 3, spec.Seed + 919);
+                            float grain = PeriodicFbm(u, v * 12f + plankTone * 3f, 8, 3, spec.Seed + 919);
                             col = Color.Lerp(spec.BaseB, spec.BaseA, Mathf.Clamp01(0.20f + plankTone * 0.35f + grain * 0.45f));
                             col = Color.Lerp(col, spec.Accent, plankSeam * 0.70f);
                             h = grain * 0.55f + nMicro * 0.15f - plankSeam * 0.38f;
@@ -435,7 +467,7 @@ namespace TinySweet.UnityGame.Editor
                         {
                             float diag = ((u * 4f + v * 2f) % 1f);
                             bool isYellow = diag < 0.5f;
-                            float chip = Mathf.SmoothStep(0.56f, 0.78f, nFine * 0.65f + nCoarse * 0.35f);
+                            float chip = Mathf.InverseLerp(0.58f, 0.74f, nFine * 0.6f + nMicro * 0.4f);
                             Color stripeCol = isYellow ? spec.BaseA : spec.BaseB;
                             col = Color.Lerp(stripeCol, spec.Accent, chip * 0.72f);
                             col *= 0.84f + 0.24f * nCoarse;
@@ -444,6 +476,12 @@ namespace TinySweet.UnityGame.Editor
                         }
                     }
 
+                    if (spec.Pattern != SurfacePattern.WastelandGround)
+                    {
+                        float grit = Hash2(x, y, spec.Seed) - .5f;
+                        col *= 1f + grit * .15f + (nMicro - .5f) * .21f;
+                        h += grit * .035f;
+                    }
                     int idx = y * TexSize + x;
                     heights[idx] = Mathf.Clamp01(h);
                     albedoColors[idx] = new Color32(
@@ -563,6 +601,7 @@ namespace TinySweet.UnityGame.Editor
             mat.SetColor("_BaseColor", baseColor);
             mat.SetColor("_Color", baseColor);
             mat.SetTexture("_BaseMap", albedo);
+            mat.SetTexture("_MainTex", albedo);
             mat.SetTextureScale("_BaseMap", tiling);
 
             if (normal != null)

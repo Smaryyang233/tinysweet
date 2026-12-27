@@ -37,6 +37,7 @@ namespace TinySweet.UnityGame.Editor
 
         private static PlayPhase _phase;
         private static int _phaseFrames;
+        private static double _phaseStart;
         private static int _persistFrames;
         private static ModelSlot _gltfTestSlot;
         private static Task<bool> _gltfLoadTask;
@@ -112,6 +113,8 @@ namespace TinySweet.UnityGame.Editor
 
                 // 2. Verify B2 ModelSlotTool path prefix and persistent asset guards
                 VerifyModelSlotToolGuards();
+                VerifyPaint();
+                VerifyPaintImport();
 
                 // 3. Verify active URP pipeline asset & SSAO on PC_Renderer
                 VerifyUrpAndSsao("EditMode");
@@ -164,7 +167,7 @@ namespace TinySweet.UnityGame.Editor
         {
             try
             {
-                _phaseFrames++;
+                if (_phaseFrames++ == 0) _phaseStart = EditorApplication.timeSinceStartup;
 
                 switch (_phase)
                 {
@@ -205,7 +208,7 @@ namespace TinySweet.UnityGame.Editor
 
             if (_phaseFrames < 4 || (_streamer != null && (!_streamer.IsSettlementLoaded(0) || _streamer.IsBusy)))
             {
-                if (_phaseFrames > 180)
+                if (EditorApplication.timeSinceStartup - _phaseStart > 30)
                 {
                     throw new TimeoutException("Timed out waiting for SettlementStreamer to additively load Settlement_00_Shelter07.");
                 }
@@ -279,6 +282,20 @@ namespace TinySweet.UnityGame.Editor
                 $"Expected standing height restored ({_controller.StandingHeight:0.00}), got {cc.height:0.00}");
 
             // B3 anti-regression check: AttachCharacterModel disables root Animator and resets transform.localScale
+            if (_controller.BoundAnimator.isHuman)
+            {
+                Check(!_controller.GetComponent<Animator>().enabled && _controller.BoundAnimator.avatar.isValid,
+                    "Mixamo avatar/root conflict");
+                var rig = _controller.BoundAnimator.runtimeAnimatorController as AnimatorController;
+                Check(rig && rig.layers[0].stateMachine.states.Count(s => s.state.iKOnFeet) >= 2,
+                    "Locomotion Foot IK unavailable");
+                var cycles = rig.animationClips.Distinct().Where(clip =>
+                    !AssetDatabase.GetAssetPath(clip).ToLowerInvariant().Contains("jump")).ToArray();
+                Check(cycles.Length >= 4 && cycles.All(clip => AnimationUtility.GetAnimationClipSettings(clip).loopTime &&
+                    AnimationUtility.GetAnimationClipSettings(clip).loopBlend), "Loop Pose unavailable");
+                Debug.Log($"TinySweet PASS Mixamo mounted human avatar valid FootIK=2 LoopPose={cycles.Length} before B3");
+                _controller.DetachCharacterModel();
+            }
             VerifyAttachCharacterModelBehavior(_controller);
 
             _runtime.UpdateProximity();
@@ -305,7 +322,7 @@ namespace TinySweet.UnityGame.Editor
         {
             if (_gltfLoadTask == null || !_gltfLoadTask.IsCompleted)
             {
-                if (_phaseFrames > 180)
+                if (EditorApplication.timeSinceStartup - _phaseStart > 30)
                 {
                     throw new TimeoutException("Timed out waiting for ModelSlot.LoadRuntimeGltfAsync in Play Mode.");
                 }
@@ -366,7 +383,7 @@ namespace TinySweet.UnityGame.Editor
         {
             if (_streamer.IsBusy || _streamer.IsSettlementLoaded(0) || SceneManager.sceneCount != 1)
             {
-                if (_phaseFrames > 180)
+                if (EditorApplication.timeSinceStartup - _phaseStart > 30)
                 {
                     throw new TimeoutException(
                         $"Timed out waiting for SettlementStreamer unload (busy={_streamer.IsBusy}, loaded0={_streamer.IsSettlementLoaded(0)}, sceneCount={SceneManager.sceneCount}).");
@@ -394,7 +411,7 @@ namespace TinySweet.UnityGame.Editor
         {
             if (_streamer.IsBusy || !_streamer.IsSettlementLoaded(0) || SceneManager.sceneCount < 2)
             {
-                if (_phaseFrames > 180)
+                if (EditorApplication.timeSinceStartup - _phaseStart > 30)
                 {
                     throw new TimeoutException(
                         $"Timed out waiting for SettlementStreamer reload (busy={_streamer.IsBusy}, loaded0={_streamer.IsSettlementLoaded(0)}, sceneCount={SceneManager.sceneCount}).");
@@ -532,6 +549,11 @@ namespace TinySweet.UnityGame.Editor
                     "{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\",\"min\":[0],\"max\":[2]}" +
                 "]}";
 
+            return WriteGlb(json, bin);
+        }
+
+        private static byte[] WriteGlb(string json, byte[] bin)
+        {
             byte[] rawJson = Encoding.UTF8.GetBytes(json);
             int paddedJsonLen = (rawJson.Length + 3) & ~3;
             byte[] jsonChunk = new byte[paddedJsonLen];
@@ -715,8 +737,20 @@ namespace TinySweet.UnityGame.Editor
             Check(errorShaders == 0, $"[{stage}] Found {errorShaders} missing/error shader(s) in {scene.path}");
 
             var interior = scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<ShelterInterior>()).Single();
+            VerifyNeighborhood(interior, stage);
             Check(interior.IsBound && interior.Market.x > 8 && interior.Entrance.z < -8 && interior.Bedside.z < -10,
                 "Missing or misplaced Shelter07 interactions");
+            var gate = slots.Single(s => s.SlotId == "gate_07");
+            if (gate.IsReplaced && gate.CustomModelRoot.GetComponentsInChildren<Renderer>().Length == 1 && gate.FitToPlaceholderBounds)
+            {
+                foreach (var part in gate.CustomModelRoot.GetComponentsInChildren<Renderer>())
+                {
+                    var bounds = part.bounds;
+                    if (bounds.size.x <= 2.25f && bounds.size.y <= 2.05f)
+                        Check(Mathf.Abs(bounds.center.x - gate.transform.position.x) - bounds.extents.x >= 1.45f,
+                            "Small gate panel obstructs passage");
+                }
+            }
             var slotIds = new HashSet<string>(slots.Select(s => s.SlotId), StringComparer.Ordinal);
             foreach (string requiredId in RequiredShelter07Slots)
             {
