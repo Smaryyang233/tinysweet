@@ -60,7 +60,7 @@ public partial class Shelter
         guardSeen=raid.GuardHealth>0 && ClearSight(Eyes,Target);
         Danger=guardSeen && Eyes.DistanceTo(Target)<(w.Crouched?5.8f:10.8f);
         int oldHealth=raid.Health;
-        raid.Tick(dt,sprint,Danger);
+        if(dt>0 && raid.Tick(dt,sprint,Danger))w.ReceiveHit((w.Hits*5+raid.Number)%6);
         hurt=oldHealth!=raid.Health?.34f:Math.Max(0,hurt-dt);
         Hit=Math.Max(0,Hit-dt);Flash=Math.Max(0,Flash-dt);
         spark.Visible=Flash>0;
@@ -73,6 +73,7 @@ public partial class Shelter
             Animate(guard,raid.GuardX*3,Danger?0:1);
             guard.Arms[0].Rotation=new(-1.29f,0,0);
         }
+        if(!gun.Visible)return;
         hero.Arms[0].Rotation=new(-1.32f,0,0);
         hero.Arms[1].Rotation=new(-1.18f,-.8f,-.48f);
         gun.Rotation=new(pitch-.12f-(Flash>0?.17f:0),0,0);

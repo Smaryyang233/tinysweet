@@ -4,6 +4,32 @@ namespace TinySweet;
 
 public partial class Shelter
 {
+    Node3D hardHat=null!,rucksack=null!;
+    readonly Dictionary<long,Node3D> parcels=new();
+    void Equipment(World w)
+    {
+        if(gun!=null)gun.Visible=w.Raid.Active && w.Worn(Gear.Holster)!=0;
+        rucksack.Visible=w.Worn(Gear.Back)!=0;
+        hardHat.Visible=w.Worn(Gear.Head)!=0;
+        foreach(var id in parcels.Keys.Where(n=>!w.Places.TryGetValue(n,out var p)||p.Parent!=w.Site).ToArray())
+        {
+            parcels[id].QueueFree();
+            parcels.Remove(id);
+        }
+        foreach(var id in w.Children(w.Site))
+        {
+            var p=w.Places[id];
+            if(!parcels.TryGetValue(id,out var parcel))
+            {
+                parcel=parcels[id]=Group(this,0,0,0);
+                B(parcel,"726947",0,.18f,0,.59f,.36f,.44f);
+                B(parcel,Dark,0,.19f,0,.14f,.39f,.46f);
+                B(parcel,"!"+Warm,0,.41f,0,.27f,.043f,.09f);
+            }
+            parcel.Visible=true;
+            parcel.Position=new(p.FloorX,Ground(w,new(p.FloorX,p.FloorZ)),p.FloorZ);
+        }
+    }
     sealed record Walker(Node3D Root,Node3D Torso,Node3D[] Legs,Node3D[] Arms,Node3D[] Knees,Node3D[] Boots);
     Walker Person(string coat,float x,float z,bool player)
     {
@@ -45,26 +71,28 @@ public partial class Shelter
         }
         if(player)
         {
-            Part(torso,"oval","e7902c",new(0,1.071f,0),new(.65f,.389f,.611f));
-            Tube(torso,"f2a333",0,1.02f,.033f,.696f,.081f);
-            Tube(torso,Iron,0,1.09f,0,.629f,.077f);
-            B(torso,Iron,0,1.105f,.323f,.224f,.129f,.081f);
-            B(torso,"!fffbe0",0,1.105f,.367f,.154f,.079f,.018f);
-            B(torso,"!"+Aqua,0,1.1f,-.31f,.194f,.05f,.033f);
-            B(torso,"393e31",0,.289f,-.298f,.6f,.724f,.306f);
-            B(torso,"72724e",0,.326f,-.443f,.548f,.576f,.137f);
-            B(torso,"949163",0,.528f,-.472f,.57f,.179f,.135f);
+            hardHat=Group(torso,0,0,0);
+            rucksack=Group(torso,0,0,0);
+            Part(hardHat,"oval","e7902c",new(0,1.071f,0),new(.65f,.389f,.611f));
+            Tube(hardHat,"f2a333",0,1.02f,.033f,.696f,.081f);
+            Tube(hardHat,Iron,0,1.09f,0,.629f,.077f);
+            B(hardHat,Iron,0,1.105f,.323f,.224f,.129f,.081f);
+            B(hardHat,"!fffbe0",0,1.105f,.367f,.154f,.079f,.018f);
+            B(hardHat,"!"+Aqua,0,1.1f,-.31f,.194f,.05f,.033f);
+            B(rucksack,"393e31",0,.289f,-.298f,.6f,.724f,.306f);
+            B(rucksack,"72724e",0,.326f,-.443f,.548f,.576f,.137f);
+            B(rucksack,"949163",0,.528f,-.472f,.57f,.179f,.135f);
             for(int s=-1;s<=1;s+=2){
-                B(torso,"383931",.18f*s,.309f,-.534f,.066f,.601f,.033f);
-                B(torso,Steel,.18f*s,.371f,-.566f,.082f,.086f,.025f);
+                B(rucksack,"383931",.18f*s,.309f,-.534f,.066f,.601f,.033f);
+                B(rucksack,Steel,.18f*s,.371f,-.566f,.082f,.086f,.025f);
             }
-            B(torso,"bd543c",0,.189f,-.535f,.22f,.181f,.041f);
-            B(torso,Cream,0,.193f,-.56f,.139f,.046f,.014f);
-            B(torso,Cream,0,.193f,-.56f,.045f,.139f,.014f);
-            Tube(torso,Steel,.328f,.24f,-.31f,.155f,.411f);
-            Tube(torso,Dark,.328f,.479f,-.31f,.088f,.081f);
-            Tube(torso,Iron,-.305f,.661f,-.31f,.019f,.64f);
-            Tube(torso,Orange,-.305f,.99f,-.31f,.031f,.058f);
+            B(rucksack,"bd543c",0,.189f,-.535f,.22f,.181f,.041f);
+            B(rucksack,Cream,0,.193f,-.56f,.139f,.046f,.014f);
+            B(rucksack,Cream,0,.193f,-.56f,.045f,.139f,.014f);
+            Tube(rucksack,Steel,.328f,.24f,-.31f,.155f,.411f);
+            Tube(rucksack,Dark,.328f,.479f,-.31f,.088f,.081f);
+            Tube(rucksack,Iron,-.305f,.661f,-.31f,.019f,.64f);
+            Tube(rucksack,Orange,-.305f,.99f,-.31f,.031f,.058f);
         }
         else {
             Part(torso,"oval",coat,new(0,1.116f,0),new(.58f,.268f,.59f));
@@ -88,6 +116,7 @@ public partial class Shelter
     public void UpdateScene(World world,float dt,double phase,bool controlled,Vector2? testDirection=null,bool? testCrouch=null)
     {
         SetFactory(world.Raid.Active);
+        Equipment(world);
         Move(world,dt,controlled,testDirection,testCrouch);
         if(world.Raid.Active)
         {

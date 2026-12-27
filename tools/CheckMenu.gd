@@ -79,7 +79,22 @@ func run():
     await capture("play")
     await press(KEY_TAB)
     check_mode(Input.MOUSE_MODE_CONFINED,"panel")
-    await capture("panel")
+    await capture("gear")
+    await click(551,260)
+    await click(1150,652)
+    await capture("tools")
+    await click(482,232)
+    await press(KEY_R)
+    await click(1191,363)
+    await press(KEY_F5)
+    var packtest=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not packtest.Places["1009"].Turned or packtest.Places["1009"].Parent!=1004:
+        printerr("Wrench did not move to belt")
+        failure=true
+    await click(489,62)
+    await capture("clinic")
+    await click(681,65)
+    await capture("storage")
     await press(KEY_ESCAPE)
     check_mode(Input.MOUSE_MODE_CAPTURED,"game again")
     await press(KEY_ESCAPE)
@@ -108,6 +123,7 @@ func run():
     await capture("factory")
     await press(KEY_F5)
     var save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    var initial=save.Items.size()
     if not save.Raid.Active:
         printerr("Expected to reach the factory by walking to the vault")
         failure=true
@@ -117,7 +133,8 @@ func run():
     await press(KEY_E)
     await press(KEY_F5)
     save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
-    if save.Raid.Collected != 1:
+    var identity=str(int(save.Raid.Loot[0]))
+    if save.Raid.Collected != 1 or not save.Places.has(identity):
         printerr("Expected one cache at ",save.PlayerX,", ",save.PlayerZ)
         failure=true
     await press(KEY_TAB)
@@ -134,7 +151,7 @@ func run():
     await capture("home")
     await press(KEY_F5)
     save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
-    if save.Raid.Active or save.Items.size() != 1002:
+    if save.Raid.Active or save.Items.size() != initial+1 or not save.Places.has(identity):
         printerr("Extraction failed ",save.PlayerX,", ",save.PlayerZ)
         failure=true
     # Load the latest pre-extraction backup in the disposable test directory.
@@ -144,10 +161,61 @@ func run():
     await press(KEY_F9)
     await press(KEY_F5)
     save = JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
-    if not save.Raid.Active or save.Raid.Collected != 1 or save.Items.size() != 1001:
+    if not save.Raid.Active or save.Raid.Collected != 1 or save.Items.size() != initial+1 or not save.Places.has(identity):
         printerr("Reloaded factory changed")
         failure=true
+    # Reuse the isolated outing to exercise a downed save and the guaranteed exit.
+    var raw=FileAccess.get_file_as_string("user://saves/world-v1.json")
+    raw=raw.replace('"Incident":0','"Incident":3').replace('"Credits":35','"Credits":0')
+    raw=raw.replace('"Wounds":[0,0,0,0,0,0]','"Wounds":[14,28,80,90,29,0]').replace('"Health":100','"Health":0')
+    file=FileAccess.open("user://saves/world-v1.json",FileAccess.WRITE)
+    file.store_string(raw)
+    file.close()
+    await press(KEY_F9)
+    check_mode(Input.MOUSE_MODE_CONFINED,"incident")
+    await capture("rescue")
+    await click(750,575)
+    await press(KEY_TAB)
+    await click(510,66)
+    await capture("wounds")
+    await click(1030,610)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Raid.Active or save.Incident!=0 or save.Wounds[2]!=45 or save.Credits!=0:
+        printerr("Rescue or free recovery failed")
+        failure=true
+    await press(KEY_P)
+    await click(341,65)
+    await click(809,282)
+    await click(1155,652)
+    await click(491,226)
+    await click(1155,652)
+    await click(1030,341)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Pending or save.Pending.Item!=1012:
+        printerr("Nested bandage not queued during pause")
+        failure=true
+    await capture("access")
+    await click(339,65)
+    await click(222,614)
+    await click(1155,710)
+    await click(679,69)
+    await capture("lost")
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Pending or save.Places["1002"].Parent!=-10 or save.Places["1012"].Parent!=1011 or save.Places["1011"].Parent!=1002:
+        printerr("Dropped bag did not preserve bandage")
+        failure=true
+    await press(KEY_ESCAPE)
+    await press(KEY_P)
+    await press(KEY_E)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Places["1002"].Parent!=-5:
+        printerr("Ground item retrieval failed")
+        failure=true
     if not failure:
-        print("PASS rendered window: bindings, vault, pickup, extraction, site reload")
+        print("PASS rendered window: bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
     await press(KEY_ESCAPE)
     quit(1 if failure else 0)

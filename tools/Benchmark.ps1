@@ -7,7 +7,7 @@ $results = $env:TINYSWEET_RESULTS
 New-Item -Type Directory -Force -Path $results | Out-Null
 $progress = Join-Path $work 'progress.json'
 $stopFile = Join-Path $work 'stop'
-$exe = Join-Path (Get-Location) 'artifacts/TinySweet-v0.2.0-win-x64/TinySweet.exe'
+$exe = Join-Path (Get-Location) 'artifacts/TinySweet-v0.3.0-win-x64/TinySweet.exe'
 $gpu = @()
 function Read-Vram {
     [int](nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i 0 | Select-Object -First 1)

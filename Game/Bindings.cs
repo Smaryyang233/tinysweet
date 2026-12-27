@@ -17,7 +17,7 @@ namespace TinySweet
             (long)Key.E,-1,(long)Key.R,(long)Key.Tab,(long)Key.V,(long)Key.P,(long)Key.Key1,(long)Key.Key2,
             (long)Key.Key3,(long)Key.F7,(long)Key.F5,(long)Key.F9,(long)Key.Q];
         public static readonly string[] Names=["前进","后退","向左","向右","快跑（按住）","跳跃","下蹲（按住）","交互 / 拾取","射击","装填",
-            "居民与物品","视角复位","暂停 / 中止快进","正常时间","十倍时间","六十倍时间","推进七天","保存进度","读取进度","使用补给"];
+            "装备与伤病","视角复位","暂停 / 中止快进","正常时间","十倍时间","六十倍时间","推进七天","保存进度","读取进度","使用补给"];
         long[] codes=(long[])defaults.Clone();
         public void Reset()=>codes=(long[])defaults.Clone();
         public static long Code(InputEvent evt)=>evt switch

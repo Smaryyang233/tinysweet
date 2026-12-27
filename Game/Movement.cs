@@ -11,6 +11,7 @@ public partial class Shelter
     public int Nearby {get;private set;}=-1;
     public float Flash {get;private set;}
     public float Hit {get;private set;}
+    private bool winded;
     private float bend, cameraLift, hurt;
     private const float LowTop=.72f, Beam=1.58f;
     private static readonly Rect2 barrier=new(-2,4.6f,4,.8f);
@@ -55,7 +56,9 @@ public partial class Shelter
         float Held(Act act)=>Keys.Held(act)?1:0;
         var walk=controlled && dt>0 ? (direction??new Vector2(Held(Act.Right)-Held(Act.Left),Held(Act.Back)-Held(Act.Forward)))
             .Normalized().Rotated(-yaw):Vector2.Zero;
-        bool sprint=controlled && !w.Crouched && Keys.Held(Act.Run);
+        if(w.Breath<=3)winded=true;
+        if(w.Breath>=25)winded=false;
+        bool sprint=!winded && w.CanRun && controlled && !w.Crouched && Keys.Held(Act.Run);
         float speed=w.Crouched?1.56f:sprint?5.8f:3.35f;
         if(w.Raid.Active && (w.Raid.Energy<=0 || w.Raid.Water<=0)) speed*=.58f;
         // Short substeps avoid tunnelling into a barrier at low frame rates.
@@ -74,6 +77,7 @@ public partial class Shelter
         }
         w.PlayerX=player.X;w.PlayerZ=player.Y;
         IsMoving=old!=player;
+        w.Exert(dt,IsMoving && sprint);
         hero.Root.Position=new(player.X,w.Height,player.Y);
         float goal=w.Raid.Active?yaw+Mathf.Pi:Mathf.Atan2(walk.X,walk.Y);
         if(w.Raid.Active || walk!=Vector2.Zero)

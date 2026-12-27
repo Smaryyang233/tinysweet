@@ -1,7 +1,7 @@
 namespace TinySweet.Sim;
 
 public enum Activity { Sleeping, Working, Market, Eating, Resting }
-public enum Goods { Meal, Parts, Water, Tools }
+public enum Goods { Meal, Parts, Water, Tools, Pack, Rig, Belt, Pistol, Helmet, Armor, Medkit, Bandage, Wrench, Driver }
 public sealed class Resident
 {
     public int Id { get; init; }
@@ -15,7 +15,7 @@ public sealed record Item(long Id, Goods Kind, int Owner);
 public sealed partial class World
 {
     public const int Population = 1000, Start = 7 * 60, Week = 7 * 1440;
-    public int Version { get; init; } = 1;
+    public int Version { get; set; } = 2;
     public int Seed { get; init; }
     public float PlayerX { get; set; }
     public float PlayerZ { get; set; } = 2;
@@ -44,6 +44,7 @@ public sealed partial class World
             w.Issue((Goods)p.Job,p.Id);
         }
         w.Issue(Goods.Meal,0); // Owner 0 is the player, separate from the simulated population.
+        w.Outfit();
         return w;
     }
 
@@ -59,6 +60,12 @@ public sealed partial class World
     public bool Transfer(long id,int from,int to)
     {
         if (to < 0 || to > Population || to==from || !Items.TryGetValue(id,out var item) || item.Owner!=from) return false;
+        if(Places.ContainsKey(id))
+        {
+            if(id!=1001 || (from!=0 && from!=1) || (to!=0 && to!=1) || !CanGift(to)) return false;
+            if(to==1) RelocateItem(id,new(Gear.Lan));
+            else if(!AutoPlace(id)) return false;
+        }
         Items[id] = item with { Owner = to };
         Transfers++;
         return true;
@@ -81,6 +88,7 @@ public sealed partial class World
         {
             Minutes += Math.Min(end-Minutes, 10-Minutes%10);
             if(Time%10!=0) continue;
+            ProcessLostGoods();
             foreach(var p in People)
             {
                 var next=Schedule(p,Time);
@@ -109,7 +117,7 @@ public sealed partial class World
         if(Raid==null || Height is <0 or >5 || VerticalSpeed is < -24 or >12)
             throw new InvalidDataException("Invalid player state");
         Raid.Validate();
-        if(Version!=1 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
+        if(Version!=2 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
            NextId!=Items.Count+1L || NextId<=Population+1 || Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
         for(int i=0;i<People.Length;i++)
         {
@@ -119,7 +127,8 @@ public sealed partial class World
         }
         foreach(var (id,item) in Items)
             if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(item.Kind) ||
-               item.Owner is <0 or >Population) throw new InvalidDataException("Invalid item");
+               item.Owner is < -3 or >Population) throw new InvalidDataException("Invalid item");
+        ValidateGear();
     }
 }
 

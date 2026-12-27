@@ -28,6 +28,8 @@ public partial class Shelter : Node3D
     public void TitleView(double time)
     {
         SetFactory(false);
+        foreach(var parcel in parcels.Values)parcel.Visible=false;
+        rucksack.Visible=hardHat.Visible=true;
         hero.Root.Visible=true; hero.Torso.Rotation=Vector3.Zero;
         float drift=.075f*MathF.Sin((float)time*.31f);
         camera.Fov=42;
@@ -43,7 +45,7 @@ public partial class Shelter : Node3D
     {
         camera.Fov=58;
         hero.Root.Rotation=new(0,Mathf.Pi,0);
-        foreach(var walker in walkers) walker.Root.Visible=true;
+        foreach(var walker in walkers) walker.Root.Visible=!outside;
         CenterView();
     }
 
