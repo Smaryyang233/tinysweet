@@ -1,247 +1,267 @@
 using System;
+using System.IO;
+using System.Linq;
 using TinySweet.Sim;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.Rendering;
 
 namespace TinySweet.UnityGame
 {
-    public sealed class SettlementOverviewHud : MonoBehaviour
+    [DefaultExecutionOrder(-50)]
+    public sealed partial class SettlementOverviewHud : MonoBehaviour
     {
+        public enum Page { Market, Home, Residents, Journal, Settlements }
+
         [SerializeField] private SocietyRuntime runtime;
         [SerializeField] private ThirdPersonController playerController;
-        [SerializeField] private bool showAllSettlements = true;
+        private ThirdPersonCamera _camera;
+        private CursorLockMode _priorLock;
+        private bool _priorCursor, _priorMovement, _priorCamera;
+        private int _resident = 1;
+        private long _item;
+        private string _message = "";
+        private float _messageUntil;
+        private Vector2 _scroll, _sideScroll;
 
-        private Font _uiFont;
-        private bool _ownsUiFont;
-        private GUIStyle _boxStyle;
-        private GUIStyle _headerStyle;
-        private GUIStyle _bodyStyle;
-        private GUIStyle _buttonStyle;
-        private GUIStyle _activeButtonStyle;
-        private Vector2 _listScroll;
-        private bool _stylesReady;
+        public bool IsOpen { get; private set; }
+        public Page CurrentPage { get; private set; }
+        public SettlementLore[] Lore { get; private set; }
+        public string Message => _message;
+        public long SelectedItem => _item;
+        public int SelectedResident => _resident;
+        public bool HasOwnedDynamicFont => _uiFont != null;
 
-        public bool HasOwnedDynamicFont => _ownsUiFont && _uiFont != null;
+        private World Sim => runtime.World;
+        private Vector3 Position => playerController.transform.position;
+        private ShelterInterior Hall => ShelterInterior.Current;
+        private bool Local => Hall != null && Hall.IsBound && Hall.InHall(Position)
+                              && !Sim.Raid.Active && Sim.Pending == null;
+        public bool CanTrade => Local && Hall.AtMarket(Position) && !Sim.Town.Room;
+        public bool CanUseRoom => Local && Sim.Town.Room && Hall.AtBed(Position);
+        private bool AtDoor => Local && !Sim.Town.Room && Hall.AtDorm(Position);
 
         public void Configure(SocietyRuntime societyRuntime, ThirdPersonController controller = null)
         {
             runtime = societyRuntime;
             playerController = controller;
+            _camera = FindFirstObjectByType<ThirdPersonCamera>();
         }
 
         private void Start()
         {
-            if (runtime == null)
-            {
-                runtime = SocietyRuntime.Current != null
-                    ? SocietyRuntime.Current
-                    : FindFirstObjectByType<SocietyRuntime>();
-            }
-
-            if (playerController == null)
-            {
-                playerController = FindFirstObjectByType<ThirdPersonController>();
-            }
+            Configure(runtime != null ? runtime : SocietyRuntime.Current,
+                playerController != null ? playerController : FindFirstObjectByType<ThirdPersonController>());
+            Lore = SettlementLore.Load();
         }
 
+        private void OnDisable() => Close();
         private void OnDestroy()
         {
-            if (_ownsUiFont && _uiFont != null)
-            {
-                Destroy(_uiFont);
-            }
-
+            Close();
+            if (_uiFont != null) Destroy(_uiFont);
+            if (_paper != null) Destroy(_paper);
             _uiFont = null;
-            _ownsUiFont = false;
-            _stylesReady = false;
+            _paper = null;
+        }
+
+        private void Notify(string text)
+        {
+            _message = text;
+            _messageUntil = Time.unscaledTime + 5;
+        }
+
+        private void Show(Page page)
+        {
+            if (!IsOpen)
+            {
+                _priorLock = Cursor.lockState;
+                _priorCursor = Cursor.visible;
+                _priorMovement = playerController.enabled;
+                _priorCamera = _camera != null && _camera.enabled;
+                playerController.StopMotion();
+                playerController.enabled = false;
+                if (_camera != null) _camera.enabled = false;
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                IsOpen = true;
+            }
+            CurrentPage = page;
+            _scroll = _sideScroll = Vector2.zero;
+            _message = "";
+        }
+
+        private void Warp(Vector3 point)
+        {
+            var capsule = playerController.GetComponent<CharacterController>();
+            bool active = capsule.enabled;
+            capsule.enabled = false;
+            playerController.transform.position = point + Vector3.up * 0.05f;
+            capsule.enabled = active;
+            if (_camera != null) _camera.SnapToTarget();
+            runtime.UpdateProximity();
+        }
+
+        public void Close()
+        {
+            if (!IsOpen) return;
+            IsOpen = false;
+            _restoreRoom = false;
+            if (runtime != null && Sim.Town.Room && Sim.ToggleRoom() && playerController != null
+                && Hall != null && Hall.AtBed(Position))
+                Warp(Hall.Entrance + Vector3.forward * 1.2f);
+            if (playerController != null) playerController.enabled = _priorMovement;
+            if (_camera != null) _camera.enabled = _priorCamera;
+            Cursor.lockState = _priorLock;
+            Cursor.visible = _priorCursor;
         }
 
         private void Update()
         {
-            var keyboard = Keyboard.current;
-            if (keyboard == null || runtime == null)
-            {
-                return;
-            }
+            if (runtime == null || Sim == null || playerController == null) return;
+            if (_restoreRoom && Hall != null && Sim.Town.Room) RestoreRoom();
 
-            if (keyboard.tabKey.wasPressedThisFrame)
-            {
-                showAllSettlements = !showAllSettlements;
-            }
-
-            if (keyboard.tKey.wasPressedThisFrame)
-            {
-                bool bigStep = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-                runtime.AdvanceMinutes(bigStep ? 60 : 10);
-            }
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            if (kb.escapeKey.wasPressedThisFrame) HandleKey(Key.Escape);
+            else if (kb.tabKey.wasPressedThisFrame) HandleKey(Key.Tab);
+            else if (kb.f5Key.wasPressedThisFrame) HandleKey(Key.F5);
+            else if (kb.f9Key.wasPressedThisFrame) HandleKey(Key.F9);
+            else if (kb.eKey.wasPressedThisFrame) HandleKey(Key.E);
+            else if (kb.tKey.wasPressedThisFrame) HandleKey(Key.T, kb.shiftKey.isPressed);
         }
 
-        private void OnGUI()
+        public void HandleKey(Key key, bool shift = false)
         {
-            if (runtime == null || runtime.World == null)
+            switch (key)
             {
-                return;
-            }
-
-            EnsureStyles();
-
-            var world = runtime.World;
-            var active = runtime.GetActiveSummary();
-            string pipelineName = GraphicsSettings.currentRenderPipeline != null
-                ? GraphicsSettings.currentRenderPipeline.name
-                : "Built-in (None)";
-            string streamStatus = runtime.Streamer != null
-                ? runtime.Streamer.GetLoadedSummaryText()
-                : "未挂载流式器";
-            string stance = playerController == null
-                ? "未知"
-                : playerController.IsCrouching
-                    ? "潜行"
-                    : playerController.IsSprinting
-                        ? "奔跑"
-                        : "步行/站立";
-
-            // Top summary bar
-            GUILayout.BeginArea(new Rect(14, 12, Screen.width - 28, 70), _boxStyle);
-            string timeText = $"第 {world.Day} 天 {world.Time / 60:00}:{world.Time % 60:00}";
-            string nearbyText = runtime.NearbySettlementIndex >= 0 && active != null
-                ? $"当前区域: [{active.Index:00}] {active.Name} ({active.ResidentCount}人)"
-                : active != null
-                    ? $"已选聚落: [{active.Index:00}] {active.Name} ({active.ResidentCount}人)"
-                    : "荒原巡行中";
-            GUILayout.Label(
-                $"TinySweet v0.6 (Unity 6 URP 废土)  |  {timeText}  |  总人口: {world.People.Length}  |  姿态: {stance}  |  流式场景: {streamStatus}  |  {nearbyText}",
-                _headerStyle);
-            GUILayout.Label(
-                $"管线: {pipelineName}  |  WASD 移动 · Shift 奔跑 · C/Ctrl 潜行 · 右键/QE 旋转视角 · 滚轮 缩放 · Tab 12聚落 · T/Shift+T 推进时间",
-                _bodyStyle);
-            GUILayout.EndArea();
-
-            // Left panel: All 12 settlements overview
-            if (showAllSettlements && runtime.Summaries != null && runtime.Summaries.Length > 0)
-            {
-                float panelHeight = Mathf.Min(Screen.height - 108, 490);
-                GUILayout.BeginArea(new Rect(14, 92, 470, panelHeight), _boxStyle);
-                GUILayout.Label($"全部 12 聚落坐标与概览 (共 {world.People.Length} 名居民，点击可切换查看)", _headerStyle);
-                _listScroll = GUILayout.BeginScrollView(_listScroll, false, false);
-
-                for (int i = 0; i < runtime.Summaries.Length; i++)
-                {
-                    var s = runtime.Summaries[i];
-                    bool isNearby = i == runtime.NearbySettlementIndex;
-                    bool isSelected = i == runtime.SelectedSettlementIndex;
-                    bool isLoaded = runtime.Streamer != null && runtime.Streamer.IsSettlementLoaded(i);
-                    string prefix = isNearby ? "★" : isSelected ? "▶" : "  ";
-                    string loadedTag = isLoaded ? "[已加载]" : "";
-                    string label = $"{prefix} [{s.Index:00}] {s.Name}{loadedTag} ({s.ResidentCount,3}人) · {s.RegionTag}";
-                    if (GUILayout.Button(label, (isNearby || isSelected) ? _activeButtonStyle : _buttonStyle))
+                case Key.Escape: Close(); break;
+                case Key.Tab:
+                    if (!IsOpen) Show(Page.Market);
+                    else if (CurrentPage == Page.Settlements) Close();
+                    else Show(CurrentPage + 1);
+                    break;
+                case Key.E:
+                    if (IsOpen) break;
+                    if (CanTrade) Show(Page.Market);
+                    else if (AtDoor && Sim.ToggleRoom())
                     {
-                        runtime.SelectSettlement(i);
+                        Warp(Hall.Bedside);
+                        Show(Page.Home);
                     }
-                }
-
-                GUILayout.EndScrollView();
-                GUILayout.EndArea();
-            }
-
-            // Right panel: Active / nearby settlement live Core details
-            if (active != null)
-            {
-                float rightWidth = 370;
-                float rightX = Mathf.Max(494, Screen.width - rightWidth - 14);
-                float rightHeight = Mathf.Min(Screen.height - 108, 430);
-                GUILayout.BeginArea(new Rect(rightX, 92, rightWidth, rightHeight), _boxStyle);
-                string badge = runtime.NearbySettlementIndex == active.Index ? "【当前所在】" : "【当前选中】";
-                GUILayout.Label($"{badge} [{active.Index:00}] {active.Name} ({active.RegionTag})", _headerStyle);
-                GUILayout.Label($"世界坐标: ({active.WorldPosition.x:0}, {active.WorldPosition.z:0})m  |  居民: {active.ResidentCount} / {world.People.Length}", _bodyStyle);
-                GUILayout.Label($"街区: {active.Districts}", _bodyStyle);
-                GUILayout.Label(
-                    $"当前活动: 工作 {active.Working} · 市集 {active.Market} · 进餐 {active.Eating} · 休息 {active.Resting} · 睡眠 {active.Sleeping}",
-                    _bodyStyle);
-                GUILayout.Space(6);
-                GUILayout.Label("代表居民 (Core 实时档案):", _headerStyle);
-
-                for (int i = 0; i < active.SampleResidents.Count; i++)
-                {
-                    var r = active.SampleResidents[i];
-                    GUILayout.Label($"#{r.Id} {r.Name} · {r.District} · {r.Occupation} · {r.State}", _bodyStyle);
-                }
-
-                GUILayout.FlexibleSpace();
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("+10 分钟", _buttonStyle))
-                {
-                    runtime.AdvanceMinutes(10);
-                }
-                if (GUILayout.Button("+60 分钟", _buttonStyle))
-                {
-                    runtime.AdvanceMinutes(60);
-                }
-                GUILayout.EndHorizontal();
-                GUILayout.EndArea();
+                    else Notify("请靠近东侧炊事摊或南侧 07-B 宿舍门。");
+                    break;
+                case Key.T:
+                    if (!IsOpen) runtime.AdvanceMinutes(shift ? 60 : 10);
+                    break;
+                case Key.F5:
+                case Key.F9:
+                    SaveOrLoad(key == Key.F5);
+                    break;
             }
         }
 
-        private void EnsureStyles()
+        private bool _restoreRoom;
+        private void RestoreRoom()
         {
-            if (_stylesReady)
-            {
-                return;
-            }
+            _restoreRoom = false;
+            Warp(Hall.Bedside);
+            Show(Page.Home);
+        }
 
+#if UNITY_EDITOR
+        public string SmokeSavePath { get; set; }
+#endif
+        private void SaveOrLoad(bool save)
+        {
             try
             {
-                _uiFont = Font.CreateDynamicFontFromOSFont(
-                    new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "DengXian", "Arial Unicode MS" },
-                    14);
-                _ownsUiFont = _uiFont != null;
+                string path =
+#if UNITY_EDITOR
+                    SmokeSavePath ??
+#endif
+                    Path.Combine(Application.persistentDataPath, "shelter07.json");
+                if (save)
+                {
+                    Saves.Save(Sim, path);
+                    Notify("已保存 · " + Stamp(Sim.Minutes));
+                    return;
+                }
+
+                bool wasInside = Sim.Town.Room;
+                bool backup = runtime.LoadWorld(path);
+                _item = 0;
+                _resident = 1;
+                _directoryPage = 0;
+                _scroll = _sideScroll = Vector2.zero;
+                _restoreRoom = Sim.Town.Room;
+                if (_restoreRoom)
+                {
+                    if (Hall != null) RestoreRoom();
+                    else Warp(WorldMapCatalog.GetSettlement(0).WorldPosition);
+                }
+                else if (wasInside && Hall != null) Warp(Hall.Entrance + Vector3.forward * 1.2f);
+                Notify((backup ? "已从 .bak 备份恢复 · " : "已读取 · ") + Stamp(Sim.Minutes));
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                _uiFont = null;
-                _ownsUiFont = false;
+                Notify((save ? "存档失败" : "读取失败，保留当前进度") + " · " + e.GetType().Name);
             }
+        }
 
-            Font font = _uiFont != null ? _uiFont : GUI.skin.font;
-
-            _boxStyle = new GUIStyle(GUI.skin.box)
+        public bool Trade(Deal deal, Goods item = Goods.Meal)
+        {
+            bool home = deal == Deal.Sleep || deal == Deal.Board;
+            if (!IsOpen || (home ? CurrentPage != Page.Home || !CanUseRoom : CurrentPage != Page.Market || !CanTrade))
+                return false;
+            string reason = Sim.Trade(deal, item);
+            if (reason.Length > 0)
             {
-                padding = new RectOffset(10, 10, 8, 8)
-            };
+                Notify(reason);
+                return false;
+            }
+            runtime.RefreshSummaries();
+            Notify(deal == Deal.Sleep ? "已睡到次日 07:00，结算详见账本。" : Sim.Town.Book[0].Text);
+            return true;
+        }
 
-            _headerStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = font,
-                fontSize = 14,
-                fontStyle = FontStyle.Bold,
-                wordWrap = true
-            };
-            _headerStyle.normal.textColor = new Color(0.92f, 0.91f, 0.88f, 1f);
+        public bool MoveLocker(long id, bool store)
+        {
+            if (!IsOpen || CurrentPage != Page.Home || !CanUseRoom) return false;
+            // Recover also supports lost items. The dorm only accepts actual locker contents.
+            bool moved = store ? Sim.Store(id) : Sim.Children(Gear.Stash).Contains(id) && Sim.Recover(id);
+            Notify(moved ? (store ? "已存入 " : "已取出 ") + Sim.Label(id) : "存取失败，请检查随身空间。");
+            return moved;
+        }
 
-            _bodyStyle = new GUIStyle(GUI.skin.label)
-            {
-                font = font,
-                fontSize = 13,
-                wordWrap = true
-            };
-            _bodyStyle.normal.textColor = new Color(0.80f, 0.82f, 0.80f, 1f);
+        public void SelectResident(int id)
+        {
+            if (id < 1 || id > World.Population) return;
+            _resident = id;
+            _message = "";
+            _scroll = Vector2.zero;
+        }
 
-            _buttonStyle = new GUIStyle(GUI.skin.button)
-            {
-                font = font,
-                fontSize = 12,
-                alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(8, 8, 5, 5)
-            };
+        public void SelectItem(long id)
+        {
+            _item = id > 0 && Sim.CanInquire(id) ? id : 0;
+        }
 
-            _activeButtonStyle = new GUIStyle(_buttonStyle)
-            {
-                fontStyle = FontStyle.Bold
-            };
-            _activeButtonStyle.normal.textColor = new Color(0.92f, 0.76f, 0.42f, 1f);
+        public JournalEntry Ask(Topic topic)
+        {
+            if (!IsOpen || CurrentPage != Page.Residents || !Local) return null;
+            long id = topic == Topic.Lost ? _item : 0;
+            if (topic == Topic.Lost && (id <= 0 || !Sim.CanInquire(id))) return null;
+            var note = Sim.Ask(_resident, topic, id, out bool added);
+            Notify(note == null ? "对方没有听说相关消息。" :
+                (added ? "已入记" : "已记录") + " · " + note.Source + "  " + note.Text);
+            return note;
+        }
 
-            _stylesReady = true;
+        public void SyncBulletin()
+        {
+            if (!IsOpen || !Local || (CurrentPage != Page.Journal && CurrentPage != Page.Market)) return;
+            Sim.SyncBulletin(out bool added);
+            Notify(added ? "市集公告已写入手记。" : "手记已有这条公告。");
         }
     }
 }

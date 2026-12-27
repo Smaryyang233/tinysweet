@@ -20,7 +20,7 @@ using UnityEngine.SceneManagement;
 namespace TinySweet.UnityGame.Editor
 {
     [InitializeOnLoad]
-    public static class CoreSmoke
+    public static partial class CoreSmoke
     {
         private enum PlayPhase
         {
@@ -28,7 +28,8 @@ namespace TinySweet.UnityGame.Editor
             WaitGltfLoad,
             VerifyGltfPersistence,
             WaitStreamerUnload,
-            WaitStreamerReload
+            WaitStreamerReload,
+            Gameplay
         }
 
         private const string RunningKey = "TinySweet.CoreSmoke.Running";
@@ -59,7 +60,9 @@ namespace TinySweet.UnityGame.Editor
             "kitchen_stall",
             "supply_crate",
             "dorm_bunk_locker",
-            "diesel_generator"
+            "diesel_generator",
+            "concrete_barrier",
+            "settlement_sign_07"
         };
 
         private static readonly (string Name, AnimatorControllerParameterType Type)[] RequiredAnimatorParams =
@@ -180,6 +183,11 @@ namespace TinySweet.UnityGame.Editor
                     case PlayPhase.WaitStreamerReload:
                         RunWaitStreamerReloadPhase();
                         break;
+                    case PlayPhase.Gameplay:
+                        if (_lastFrame == Time.frameCount) return;
+                        _lastFrame = Time.frameCount;
+                        if (!_gameplay.MoveNext()) Finish();
+                        break;
                 }
             }
             catch (Exception error)
@@ -282,7 +290,7 @@ namespace TinySweet.UnityGame.Editor
                 .FirstOrDefault(s => s != null && s.SlotId == "supply_crate");
             Check(_gltfTestSlot != null, "Could not locate supply_crate ModelSlot for B1 runtime GLB test");
 
-            _gltfTempDir = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "Temp", "TinySweetSmoke"));
+            _gltfTempDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp", "TinySweetSmoke-" + Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(_gltfTempDir);
             string glbPath = Path.Combine(_gltfTempDir, "smoke-tri.glb");
             File.WriteAllBytes(glbPath, BuildMinimalValidTriangleGlb());
@@ -369,6 +377,7 @@ namespace TinySweet.UnityGame.Editor
             Check(!_streamer.IsSettlementLoaded(0) && SceneManager.sceneCount == 1,
                 "Expected Settlement 00 unloaded and SceneManager.sceneCount == 1");
 
+            Check(ShelterInterior.Current == null, "Stale shelter bindings after unload");
             // Teleport player back to origin (0, 0.05, 0) and verify additive reload completes cleanly
             var cc = _controller.GetComponent<CharacterController>();
             cc.enabled = false;
@@ -393,8 +402,6 @@ namespace TinySweet.UnityGame.Editor
                 return;
             }
 
-            EditorApplication.update -= StepPlayModeVerification;
-
             Check(_streamer.IsSettlementLoaded(0) && SceneManager.sceneCount >= 2,
                 "Expected Settlement 00 reloaded cleanly");
             Debug.Log($"TinySweet PASS StreamerUnloadReloadCycle unloadedScenes=1 reloadedScenes={SceneManager.sceneCount} isLoaded0={_streamer.IsSettlementLoaded(0)}");
@@ -403,8 +410,11 @@ namespace TinySweet.UnityGame.Editor
             var transientHudGo = new GameObject("TransientHudCleanupTest");
             var transientHud = transientHudGo.AddComponent<SettlementOverviewHud>();
             transientHud.Configure(_runtime, _controller);
+            transientHud.HandleKey(UnityEngine.InputSystem.Key.Tab);
+            Check(!_controller.enabled, "Transient panel failed to pause movement");
             UnityEngine.Object.DestroyImmediate(transientHudGo);
-            Check(transientHud == null, "Transient SettlementOverviewHud did not destroy cleanly");
+            Check(transientHud == null && _controller.enabled, "Transient HUD did not release movement");
+            Debug.Log("TinySweet PASS HudDestroy panelClosed=True movementRestored=True");
 
             Debug.Log($"TinySweet PASS PlayModeScene streamedScenes={SceneManager.sceneCount} " +
                       $"loadedSettlements={_streamer.GetLoadedSummaryText()} " +
@@ -415,6 +425,14 @@ namespace TinySweet.UnityGame.Editor
             // Verify Core world + advance + save/load round-trip in Play Mode using project Temp/
             VerifyCoreWorld(_runtime.World, "PlayMode");
 
+            _runtime.InitializeWorld(7301);
+            _gameplay = VerifyGameplay();
+            _phase = PlayPhase.Gameplay;
+        }
+
+        private static void Finish()
+        {
+            EditorApplication.update -= StepPlayModeVerification;
             string loggedErrors = SessionState.GetString(LogErrorKey, string.Empty);
             Check(string.IsNullOrWhiteSpace(loggedErrors), $"Unexpected runtime error logs:{loggedErrors}");
 
@@ -696,6 +714,9 @@ namespace TinySweet.UnityGame.Editor
             Check(missingScripts == 0, $"[{stage}] Found {missingScripts} missing script(s) in {scene.path}");
             Check(errorShaders == 0, $"[{stage}] Found {errorShaders} missing/error shader(s) in {scene.path}");
 
+            var interior = scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<ShelterInterior>()).Single();
+            Check(interior.IsBound && interior.Market.x > 8 && interior.Entrance.z < -8 && interior.Bedside.z < -10,
+                "Missing or misplaced Shelter07 interactions");
             var slotIds = new HashSet<string>(slots.Select(s => s.SlotId), StringComparer.Ordinal);
             foreach (string requiredId in RequiredShelter07Slots)
             {
@@ -797,7 +818,7 @@ namespace TinySweet.UnityGame.Editor
             Check(world.Minutes == 480 && world.Shifts > 0, $"[{mode}] Advance(60) did not update Minutes/Shifts");
 
             // Always write smoke temp saves inside the Unity project's Temp/TinySweetSmoke directory and clean up in finally
-            string smokeTempDir = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "Temp", "TinySweetSmoke"));
+            string smokeTempDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp", "TinySweetSmoke-" + Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(smokeTempDir);
             string savePath = Path.Combine(smokeTempDir, $"tinysweet-smoke-{mode}.json");
 

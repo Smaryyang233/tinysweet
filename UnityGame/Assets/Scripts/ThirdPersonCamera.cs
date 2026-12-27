@@ -73,7 +73,7 @@ namespace TinySweet.UnityGame
             if (keyboard != null)
             {
                 if (keyboard.qKey.isPressed) yaw -= keyYawSpeed * dt;
-                if (keyboard.eKey.isPressed) yaw += keyYawSpeed * dt;
+                if (keyboard.rKey.isPressed) yaw += keyYawSpeed * dt;
             }
 
             UpdateCameraTransform(dt, false);

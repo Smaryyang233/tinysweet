@@ -1,4 +1,4 @@
-# TinySweet UnityGame (v0.6 — Unity 6.0 LTS Realistic Wasteland)
+# TinySweet UnityGame (v0.6.1 — Unity 6.0 LTS Shelter 07)
 
 Unity 6.0 LTS (`6000.0.85f2`) URP 3D post-apocalyptic wasteland client consuming `TinySweet.Sim` (`Core.dll`, `netstandard2.1`), featuring additive multi-scene streaming across 12 settlements, weathered PBR architectural materials, ACES + SSAO + overcast atmospheric fog, a glTFast `.glb`/`.gltf`/`.fbx` model slot pipeline, and a Humanoid Animator locomotion framework.
 
@@ -67,10 +67,14 @@ Every major architectural prop in `Settlement_00_Shelter07.unity` is wrapped in 
 - `W A S D` / `Arrow Keys`: Camera-relative movement (`2.4 m/s` walk)
 - `Left / Right Shift`: Sprint (`5.5 m/s`)
 - `C` (toggle) or `Left / Right Ctrl` (hold): Crouch (`1.4 m/s`, capsule height `1.8m` -> `1.2m`)
-- `Right Mouse Drag` or `Q / E`: Orbit camera yaw (right-drag adjusts clamped pitch)
+- `Right Mouse Drag` or `Q / R`: Orbit camera yaw (right-drag adjusts clamped pitch)
 - `Mouse Scroll Wheel`: Zoom camera (`2.4m`–`16m`)
-- `Tab`: Toggle the 12-settlement coordinates & overview panel
-- `T` / `Shift + T`: Advance `Core` simulation by `+10` / `+60` minutes
+- `E` near the east kitchen counter (x ≈ 10, z ≈ 4) opens the market. Buy parts, repair the stove for 林岚, buy greens and water, cook, wait for the evening market and deliver stew. Use the same page for 许禾's delivery commission, supply orders and sales to 陈叔.
+- `E` near the south 07-B entrance (x = −2, z ≈ −9) or bunk enters the room. Click items to store or recover them. Reserve a stew for board or sleep until 07:00 and check the latest 40 ledger entries.
+- `Tab` cycles through market, home, residents, journal and the 12 settlements, then closes the panel. Click a tab to switch directly. `Esc` closes the panel and leaves the room. Movement and orbit inputs are suspended while reading.
+- Browse all 1,000 residents in pages of 20. Inside Shelter 07, ask about market or distant news, or select one eligible lost item before asking. Only Core journal entries appear in the personal journal. The settlement descriptions and sample rumors from `Assets/StreamingAssets/lore/settlements-12.json` are separate from the simulation.
+- `T` / `Shift + T` advance Core by 10 / 60 minutes when panels are closed. Use the time buttons inside a panel.
+- `F5` saves the Core world to `Application.persistentDataPath/shelter07.json`. `F9` uses Core's v4 migration and v5 loader with automatic `.bak` recovery. Loading a room save returns to the bunk. The Unity camera and outdoor transform are local presentation state.
 
 ## Reproducible Core DLL Import (`Assets/Plugins/TinySweetCore/`, D: Drive Only)
 
@@ -90,7 +94,7 @@ The script builds `Core/Core.csproj` (`Release`, `netstandard2.1`), cleans any s
 ## Batchmode Rebuild & Verification (`6000.0.85f2`, D: Drive Caches)
 
 ```powershell
-$work = "D:\TinySweet-worktrees\TinySweet\v06-unity-realistic-world\.work\unity"
+$work = "D:\TinySweet-worktrees\TinySweet\v061-unity-shelter-gameplay\.work\unity"
 $env:TEMP = "$work\temp"; $env:TMP = "$work\temp"; $env:TMPDIR = "$work\temp"
 $env:UPM_CACHE_ROOT = "$work\upm"; $env:UPM_NPM_CACHE_PATH = "$work\upm\npm"
 $env:UPM_CACHE_PATH = "$work\upm\cache"; $env:UPM_GIT_LFS_CACHE_PATH = "$work\upm\lfs"
@@ -104,7 +108,7 @@ Start-Process -Wait -PassThru -FilePath "D:\Unity\Editors\6000.0.85f2\Editor\Uni
   "-logFile","`"$work\logs\unity-scene-build.log`""
 )
 
-# Run EditMode + PlayMode smoke verification (writes temp saves under project Temp/TinySweetSmoke and deletes in finally)
+# Run EditMode + PlayMode smoke verification (writes temp saves under project Temp/TinySweetSmoke-* and deletes in finally)
 Start-Process -Wait -PassThru -FilePath "D:\Unity\Editors\6000.0.85f2\Editor\Unity.exe" -ArgumentList @(
   "-batchmode","-nographics",
   "-projectPath","`"D:\TinySweet\UnityGame`"",
@@ -123,7 +127,9 @@ Start-Process -Wait -PassThru -FilePath "D:\Unity\Editors\6000.0.85f2\Editor\Uni
 - `SettlementStreamer` additively loads `Settlement_00_Shelter07` in Play Mode (`streamedScenes=2`), exposing all 7 `ModelSlot` nodes (`gate_07`, `kitchen_stall`, `supply_crate`, `dorm_bunk_locker`, `diesel_generator`, `concrete_barrier`, `settlement_sign_07`) with zero missing scripts and zero error shaders.
 - `PC_RPAsset` active in EditMode & PlayMode, `ScreenSpaceAmbientOcclusion` active on `PC_Renderer.asset`, `WastelandProfile` active on Global Volume (`Tonemapping=ACES`, desaturated `ColorAdjustments`, `Vignette`, `Bloom`), and `RenderSettings.fog == true`.
 - `ThirdPersonController` wired with `CharacterModelMount` and `Survivor_Humanoid.controller` (`Speed`, `IsCrouching`, `IsGrounded`, `IsSprinting`), verified across walk, sprint, crouch (`1.20m`), and stand (`1.80m`) in Play Mode with zero Animator warnings.
-- `World.Create(7301)` 12 settlements = `1000` residents, Id `1..6` in settlement `0`, advance (`420 -> 480 -> 490`) and save/load round-trip under project `Temp/TinySweetSmoke` cleaned up in `finally`; `SettlementOverviewHud` clean init & `OnDestroy()` lifecycle.
+- `World.Create(7301)` 12 settlements = `1000` residents, Id `1..6` in settlement `0`, advance (`420 -> 480 -> 490`) and save/load round-trip under project `Temp/TinySweetSmoke-*` cleaned up in `finally`; `SettlementOverviewHud` clean init & `OnDestroy()` lifecycle.
+
+- The streamed Shelter 07 scene binds the kitchen, dorm doorway and bunk via `ShelterInterior`. Play Mode smoke queues keyboard events for E, W, Q, T, F5 and F9, then exercises the same HUD actions as the buttons. It checks proximity, pointer and control restoration, the market loop and six shifts, room fees with and without board, locker access, the 40-entry cap, the resident directory and per-item inquiry isolation, full lore, save digest equality, backup recovery and v4 migration.
 
 ### Unverified
 - Interactive GUI Editor / Game View visual appearance, lighting/post-processing aesthetics, and shader rendering on a live GPU.

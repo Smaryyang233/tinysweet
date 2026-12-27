@@ -112,6 +112,15 @@ namespace TinySweet.UnityGame
             RefreshSummaries();
         }
 
+        public bool LoadWorld(string path)
+        {
+            World loaded = Saves.Load(path, out bool backup);
+            World = loaded;
+            worldSeed = loaded.Seed;
+            RefreshSummaries();
+            return backup;
+        }
+
         public void AdvanceMinutes(int minutes)
         {
             if (World == null || minutes <= 0)

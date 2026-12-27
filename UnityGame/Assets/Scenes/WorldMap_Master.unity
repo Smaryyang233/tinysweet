@@ -5222,7 +5222,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   runtime: {fileID: 1517541266}
   playerController: {fileID: 978324762}
-  showAllSettlements: 1
 --- !u!114 &1517541266
 MonoBehaviour:
   m_ObjectHideFlags: 0

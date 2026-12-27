@@ -605,7 +605,7 @@ namespace TinySweet.UnityGame.Editor
             // Partition corridor front wall with 2.8m wide doorway at X in [-3.4, -0.6]
             CreateBox("DormFrontWall_W", dormZone.transform, new Vector3(-10.5f, 1.8f, -8.8f), new Vector3(14.2f, 3.6f, 0.35f), mats.ConcreteWall, true);
             CreateBox("DormFrontWall_E", dormZone.transform, new Vector3(1.9f, 1.8f, -8.8f), new Vector3(5.0f, 3.6f, 0.35f), mats.ConcreteWall, true);
-            CreateBox("DormDoorLintel", dormZone.transform, new Vector3(-2.0f, 3.2f, -8.8f), new Vector3(3.2f, 0.8f, 0.40f), mats.ConcreteWall, false);
+            var dormDoor = CreateBox("DormDoorLintel", dormZone.transform, new Vector3(-2.0f, 3.2f, -8.8f), new Vector3(3.2f, 0.8f, 0.40f), mats.ConcreteWall, false);
             CreateBox("DormSideWall_E", dormZone.transform, new Vector3(4.3f, 1.8f, -13.2f), new Vector3(0.35f, 3.6f, 8.8f), mats.ConcreteWall, true);
             // Alcove divider wall inside dorm
             CreateBox("DormAlcoveDivider", dormZone.transform, new Vector3(-5.8f, 1.6f, -14.4f), new Vector3(0.28f, 3.2f, 6.2f), mats.ConcreteWall, true);
@@ -654,6 +654,7 @@ namespace TinySweet.UnityGame.Editor
             CreateCylinder("GenMuffler", genSlot.PlaceholderRoot, new Vector3(-0.35f, 1.85f, -0.35f), new Vector3(0.32f, 0.85f, 0.32f), mats.RustedSteel, false, new Vector3(90f, 0f, 0f));
             CreateCylinder("FuelDrum", genSlot.PlaceholderRoot, new Vector3(-1.45f, 0.50f, -1.45f), new Vector3(0.62f, 0.50f, 0.62f), mats.RustedSteel, true);
 
+            root.AddComponent<ShelterInterior>().Configure(kitchenSlot.transform, dormDoor.transform, dormSlot.transform);
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene, Shelter07ScenePath))
             {

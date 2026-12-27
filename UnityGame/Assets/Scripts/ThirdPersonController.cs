@@ -113,6 +113,14 @@ namespace TinySweet.UnityGame
             ApplyMovement(moveInput, sprint, wantCrouch, Time.deltaTime);
         }
 
+        public void StopMotion()
+        {
+            HorizontalVelocity = Vector3.zero;
+            CurrentPlanarSpeed = 0;
+            IsSprinting = false;
+            UpdateAnimatorParameters();
+        }
+
         public void SetCrouching(bool crouch)
         {
             _crouchToggled = crouch;
