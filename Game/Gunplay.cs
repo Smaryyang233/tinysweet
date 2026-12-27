@@ -71,8 +71,8 @@ public partial class Shelter
     }
     public bool ShotVisible=>traces.Length>0 && traces[0].Root.Visible;
     public Vector3 LastImpact {get;private set;}
-    private static bool Blocked(Vector3 p)=>p.Y<=.02f || p.Y>=7.9f || Obstacle(p);
-    public static Vector3 TraceEnd(Vector3 start,Vector3 end)
+    private bool Blocked(Vector3 p)=>p.Y<=.02f || p.Y>=7.9f || Obstacle(p);
+    public Vector3 TraceEnd(Vector3 start,Vector3 end)
     {
         int steps=Math.Max(1,Mathf.CeilToInt(start.DistanceTo(end)/.035f));
         for(int i=1;i<=steps;i++)

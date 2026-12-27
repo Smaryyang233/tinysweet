@@ -45,6 +45,11 @@ public static class Saves
                 w.Raid.Validate();
                 w.Upgrade();
             }
+            if(w.Version==2)
+            {
+                w.Version=3;
+                if(w.Town!=null && w.Town.Book is {Count:0})w.Town.Opening=w.Credits;
+            }
             w.Validate();
             result=w;
             return true;

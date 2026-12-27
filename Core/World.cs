@@ -1,7 +1,7 @@
 namespace TinySweet.Sim;
 
 public enum Activity { Sleeping, Working, Market, Eating, Resting }
-public enum Goods { Meal, Parts, Water, Tools, Pack, Rig, Belt, Pistol, Helmet, Armor, Medkit, Bandage, Wrench, Driver }
+public enum Goods { Meal, Parts, Water, Tools, Pack, Rig, Belt, Pistol, Helmet, Armor, Medkit, Bandage, Wrench, Driver, Greens, Stew }
 public sealed class Resident
 {
     public int Id { get; init; }
@@ -15,7 +15,7 @@ public sealed record Item(long Id, Goods Kind, int Owner);
 public sealed partial class World
 {
     public const int Population = 1000, Start = 7 * 60, Week = 7 * 1440;
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
     public int Seed { get; init; }
     public float PlayerX { get; set; }
     public float PlayerZ { get; set; } = 2;
@@ -39,7 +39,7 @@ public sealed partial class World
         for (int i=0; i<Population; i++)
         {
             var p = new Resident { Id=i+1, Home=r.Next(12), Job=r.Next(4), Hunger=r.Next(25,65) };
-            p.State = Schedule(p, w.Time);
+            p.State = w.Schedule(p, w.Time);
             w.People[i] = p;
             w.Issue((Goods)p.Job,p.Id);
         }
@@ -71,8 +71,15 @@ public sealed partial class World
         return true;
     }
 
-    private static Activity Schedule(Resident p,int time)
+    private Activity Schedule(Resident p,int time)
     {
+        if(p.Id<=Neighbors.Length)
+        {
+            if(Working(p.Id-1))return Activity.Working;
+            if(time<360 || time>=1320)return Activity.Sleeping;
+            if(p.Id==2 && Absent)return Activity.Resting;
+            return time<420 || time>=1200 && time<1320?Activity.Eating:Activity.Resting;
+        }
         int local=(time+1440-(p.Id%7)*10)%1440;
         if(local < 360 || local >= 1320) return Activity.Sleeping;
         if(local < 420 || local is >= 720 and < 780 || local is >= 1080 and < 1140) return Activity.Eating;
@@ -88,6 +95,7 @@ public sealed partial class World
         {
             Minutes += Math.Min(end-Minutes, 10-Minutes%10);
             if(Time%10!=0) continue;
+            if(Time==0)NewDay();
             ProcessLostGoods();
             foreach(var p in People)
             {
@@ -117,7 +125,7 @@ public sealed partial class World
         if(Raid==null || Height is <0 or >5 || VerticalSpeed is < -24 or >12)
             throw new InvalidDataException("Invalid player state");
         Raid.Validate();
-        if(Version!=2 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
+        if(Version!=3 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
            NextId!=Items.Count+1L || NextId<=Population+1 || Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
         for(int i=0;i<People.Length;i++)
         {
@@ -128,6 +136,7 @@ public sealed partial class World
         foreach(var (id,item) in Items)
             if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(item.Kind) ||
                item.Owner is < -3 or >Population) throw new InvalidDataException("Invalid item");
+        ValidateTown();
         ValidateGear();
     }
 }

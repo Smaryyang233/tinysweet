@@ -7,22 +7,23 @@ public record Access(long Item,float Seconds,int Part);
 public static class Gear
 {
     public const long Pocket=-1, Chest=-2, Waist=-3, Holster=-4, Back=-5, Head=-6, Torso=-7,
-        Stash=-8, Factory=-9, Home=-10, Scavenger=-11, Shop=-12, Used=-13, Lan=-14, Captor=-15;
+        Stash=-8, Factory=-9, Home=-10, Scavenger=-11, Shop=-12, Used=-13, Lan=-14, Captor=-15, Greenhouse=-16, Room=-17, Sold=-18;
     public static readonly Spec[] Specs=[
         new("应急口粮",350,1,1),new("机械零件",950,2,1),new("饮用水",600,1,2),
         new("工具箱",800,3,2,3,3),new("帆布背包",1200,4,4,7,6,Back),
         new("战术胸挂",620,3,2,4,2,Chest),new("工具腰带",300,3,1,4,1,Waist),
         new("手枪",930,2,2,Mount:Holster),new("安全帽",560,2,2,Mount:Head),
         new("防护背心",2900,3,3,Mount:Torso),new("急救包",280,2,2,3,2),
-        new("绷带",80,1,1),new("扳手",500,1,3),new("螺丝刀",300,1,2)];
+        new("绷带",80,1,1),new("扳手",500,1,3),new("螺丝刀",300,1,2),
+        new("鲜蔬",450,1,1),new("炖菜",700,1,1)];
     public static Spec Info(Goods k)=>Specs[(int)k];
     public static string Name(long root)=>root switch {
         Pocket=>"口袋",Chest=>"胸挂",Waist=>"腰带",Holster=>"枪套",Back=>"背包",Head=>"头部",Torso=>"躯干",
-        Stash=>"储物柜",Factory=>"旧工厂",Home=>"避难所",Scavenger=>"拾荒者",Shop=>"旧货商",Used=>"已消耗",Lan=>"林岚",Captor=>"俘获者",_=>"容器"};
+        Greenhouse=>"废弃温室",Room=>"我的房间",Sold=>"市集已收",Stash=>"储物柜",Factory=>"旧工厂",Home=>"避难所",Scavenger=>"拾荒者",Shop=>"旧货商",Used=>"已消耗",Lan=>"林岚",Captor=>"俘获者",_=>"容器"};
     public static int Owner(long root)=>root switch {
-        Factory or Home=>-1,Used=>-2,Stash=>-3,Lan=>1,Scavenger=>2,Shop=>3,Captor=>4,_=>0};
+        Factory or Home or Greenhouse or Room=>-1,Sold=>6,Used=>-2,Stash=>-3,Lan=>1,Scavenger=>2,Shop=>3,Captor=>4,_=>0};
     public static bool OnBody(long root)=>root is >=Torso and <=Pocket;
-    public static bool OnFloor(long root)=>root is Home or Factory;
+    public static bool OnFloor(long root)=>root is Home or Factory or Greenhouse or Room;
 }
 
 public sealed partial class World
@@ -53,7 +54,7 @@ public sealed partial class World
     }
     public Access? Pending {get;set;}
     public List<string> History {get;set;}=[];
-    public long Site=>Raid.Active?Gear.Factory:Gear.Home;
+    public long Site=>Raid.Active?(Raid.Greenhouse?Gear.Greenhouse:Gear.Factory):Town.Room?Gear.Room:Gear.Home;
     public IEnumerable<long> Children(long parent)=>Places.Where(x=>x.Value.Parent==parent).Select(x=>x.Key);
     public long Worn(long mount)=>Children(mount).FirstOrDefault();
     public Spec Describe(long id)=>Gear.Info(Items[id].Kind);
@@ -101,12 +102,12 @@ public sealed partial class World
         var (cols,rows)=Grid(p.Parent);
         var (w,h)=Size(id,p.Turned);
         if(p.X<0 || p.Y<0 || w>cols || h>rows || p.X>cols-w || p.Y>rows-h)return "超出格子范围";
-        if(p.Parent==Gear.Pocket && item.Kind is not (Goods.Meal or Goods.Bandage or Goods.Driver or Goods.Parts)) return "口袋只放小件";
+        if(p.Parent==Gear.Pocket && item.Kind is not (Goods.Greens or Goods.Stew or Goods.Meal or Goods.Bandage or Goods.Driver or Goods.Parts)) return "口袋只放小件";
         if(p.Parent>0)
         {
             bool allowed=Items[p.Parent].Kind switch {
                 Goods.Pack=>item.Kind!=Goods.Pack,
-                Goods.Rig=>item.Kind is Goods.Meal or Goods.Bandage or Goods.Water or Goods.Medkit or Goods.Parts or Goods.Driver,
+                Goods.Rig=>item.Kind is Goods.Stew or Goods.Greens or Goods.Meal or Goods.Bandage or Goods.Water or Goods.Medkit or Goods.Parts or Goods.Driver,
                 Goods.Belt=>item.Kind is Goods.Wrench or Goods.Driver or Goods.Bandage or Goods.Parts,
                 Goods.Medkit=>item.Kind==Goods.Bandage,
                 Goods.Tools=>item.Kind is Goods.Parts or Goods.Wrench or Goods.Driver,
@@ -195,7 +196,7 @@ public sealed partial class World
         int cost=p.Parent==Gear.Shop?Price(id):0;
         if(!NearDrop(id) && (Raid.Active || p.Parent is not (Gear.Stash or Gear.Shop)))return false;
         if(Credits<cost || !AutoPlace(id))return false;
-        Credits-=cost;
+        if(cost>0)Record("赎回"+Label(id),-cost);
         Log($"取回 {Label(id)} #{id}");
         return true;
     }
@@ -203,7 +204,7 @@ public sealed partial class World
     {
         foreach(var (id,p) in Places.ToArray())
         {
-            if(p.Parent==Gear.Factory && Minutes-p.Since>=360 && !NearDrop(id))
+            if(p.Parent is Gear.Factory or Gear.Greenhouse && Minutes-p.Since>=360 && !NearDrop(id))
             {
                 long take=id;
                 if(Items[id].Kind==Goods.Pack)
@@ -243,8 +244,8 @@ public sealed partial class World
         if(id==1001 || Incident!=Outcome.None || !Carried(id) || Pending!=null || part is < -1 or >5)return false;
         var k=Items[id].Kind;
         if(k==Goods.Bandage && (part<0 || Wounds[part]==0))return false;
-        if(k is Goods.Water or Goods.Meal && !Raid.Active)return false;
-        if(k is not (Goods.Water or Goods.Meal or Goods.Bandage))return false;
+        if(k is Goods.Stew or Goods.Water or Goods.Meal && !Raid.Active)return false;
+        if(k is not (Goods.Stew or Goods.Water or Goods.Meal or Goods.Bandage))return false;
         Pending=new(id,Delay(id),part);
         return true;
     }
@@ -262,6 +263,7 @@ public sealed partial class World
                 Wounds[a.Part]=Math.Max(0,Wounds[a.Part]-35);
                 Raid.Health=Math.Min(100,Raid.Health+24);
                 break;
+            case Goods.Stew: Raid.Energy=100;break;
             case Goods.Meal: Raid.Energy=Math.Min(100,Raid.Energy+50);break;
             case Goods.Water: Raid.Water=Math.Min(100,Raid.Water+50);break;
         }
@@ -319,11 +321,11 @@ public sealed partial class World
         foreach(var (id,p) in Places)
         {
             if(p==null || id<1001 || !Items.TryGetValue(id,out var it) || it.Owner!=Gear.Owner(Root(id)) ||
-               p.Parent<Gear.Captor || p.Parent==0 || (p.Parent>=Gear.Torso && Fit(id,p)!=""))
+               p.Parent<Gear.Sold || p.Parent==0 || (p.Parent>=Gear.Torso && Fit(id,p)!=""))
                 throw new InvalidDataException("Invalid item placement");
         }
         if(Pending is Access a && (!Carried(a.Item) || a.Seconds<=0 || a.Part is <-1 or >5 ||
            (Items[a.Item].Kind==Goods.Bandage && a.Part<0) || a.Item==1001 ||
-           Items[a.Item].Kind is not (Goods.Meal or Goods.Water or Goods.Bandage)))throw new InvalidDataException("Invalid use");
+           Items[a.Item].Kind is not (Goods.Stew or Goods.Meal or Goods.Water or Goods.Bandage)))throw new InvalidDataException("Invalid use");
     }
 }

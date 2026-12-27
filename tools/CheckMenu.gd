@@ -94,6 +94,7 @@ func run():
     await press(KEY_R)
     await click(1191,363)
     await press(KEY_F5)
+    var starting_state=FileAccess.get_file_as_string("user://saves/world-v1.json")
     var packtest=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
     if not packtest.Places["1009"].Turned or packtest.Places["1009"].Parent!=1004:
         printerr("Wrench did not move to belt")
@@ -121,6 +122,7 @@ func run():
     await create_timer(0.25).timeout
     await capture("crouch")
     await hold(KEY_CTRL, false)
+    await press(KEY_V)
     await hold(KEY_W,true)
     await create_timer(3.3).timeout
     await hold(KEY_W,false)
@@ -150,6 +152,7 @@ func run():
         failure=true
     await press(KEY_4)
     await press(KEY_F5)
+    await press(KEY_V)
     await hold(KEY_W,true)
     await create_timer(1.23).timeout
     await hold(KEY_W,false)
@@ -169,6 +172,7 @@ func run():
     restore.close()
     await press(KEY_F9)
     await press(KEY_P)
+    await press(KEY_V)
     await hold(KEY_A,true)
     await create_timer(1.18).timeout
     await hold(KEY_A,false)
@@ -182,6 +186,7 @@ func run():
     await press(KEY_TAB)
     await capture("loot")
     await press(KEY_TAB)
+    await press(KEY_V)
     await hold(KEY_D,true)
     await create_timer(1.18).timeout
     await hold(KEY_D,false)
@@ -257,7 +262,73 @@ func run():
     if save.Places["1002"].Parent!=-5:
         printerr("Ground item retrieval failed")
         failure=true
+    file=FileAccess.open("user://saves/world-v1.json",FileAccess.WRITE)
+    file.store_string(starting_state)
+    file.close()
+    await press(KEY_F9)
+    await press(KEY_P)
+    await press(KEY_TAB)
+    await click(821,62)
+    await capture("market")
+    await click(420,430)
+    await click(819,370)
+    await click(420,338)
+    await click(420,521)
+    await click(720,480)
+    await click(720,593)
+    await click(215,711)
+    await capture("kitchen")
+    await click(739,62)
+    await capture("neighbors")
+    await click(903,62)
+    await capture("ledger")
+    await click(168,284)
+    await create_timer(.2).timeout
+    await capture("room")
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Town.Room or not save.Town.Stove or not save.Town.Trusted or save.Town.Dinner!=1 or save.Credits!=70:
+        printerr("Room or economy failed ", save.Credits)
+        failure=true
+    await press(KEY_E)
+    await click(260,345)
+    await click(821,62)
+    await capture("absence")
+    await click(904,61)
+    await click(221,278)
+    await press(KEY_TAB)
+    await click(904,61)
+    await click(547,660)
+    await create_timer(.3).timeout
+    await press(KEY_V)
+    await process_frame
+    await capture("garden")
+    await press(KEY_V)
+    await hold(KEY_A,true)
+    await create_timer(.76).timeout
+    await hold(KEY_A,false)
+    await press(KEY_E)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Raid.Active or not save.Raid.Greenhouse or save.Raid.Collected!=1 or save.Credits!=58:
+        printerr("Greenhouse pickup or nightly fee failed ",save.PlayerX," ",save.Credits)
+        failure=true
+    await press(KEY_F9)
+    await press(KEY_P)
+    await press(KEY_V)
+    await hold(KEY_D,true)
+    await create_timer(.76).timeout
+    await hold(KEY_D,false)
+    await hold(KEY_S,true)
+    await create_timer(.78).timeout
+    await hold(KEY_S,false)
+    await press(KEY_E)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Raid.Active or save.Credits!=54 or save.Raid.Extracted!=1:
+        printerr("Greenhouse reload and extraction failed")
+        failure=true
     if not failure:
-        print("PASS rendered window: aim, shot, weapon, vault, bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
+        print("PASS rendered window: market, neighbors, repair, cooking, ledger, sleep, greenhouse, aim, shot, weapon, vault, bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
     await press(KEY_ESCAPE)
     quit(1 if failure else 0)

@@ -32,7 +32,7 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
-        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.3.1");
+        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.4.0");
         Engine.MaxFps=60;
         slot=ProjectSettings.GlobalizePath("user://saves/world-v1.json");
         AddChild(scene);
@@ -232,9 +232,9 @@ public partial class Main : Node2D
         string status=fast?$"快进  {100-weekLeft*100/World.Week}%":clock.Paused?"已暂停":$"×{clock.Speed}";
         R(30,27,314,82,"0b171eea");
         R(30,27,5,82,Mint);
-        T(55,65,world.Raid.Active?"旧工厂":"第七避难所",27,TextColor,true);
-        T(55,93,(world.Raid.Active?"04  /  ":"B2  /  ")+scene.Location,18,Mint,true);
-        T(254,65,"v0.3.1",18,Dim);
+        T(55,65,world.Raid.Active?world.Label(world.Site):world.Town.Room?"个人宿舍":"第七避难所",27,TextColor,true);
+        T(55,93,(world.Raid.Active?(world.Raid.Greenhouse?"05  /  ":"04  /  "):"B2  /  ")+scene.Location,18,Mint,true);
+        T(254,65,"v0.4.0",18,Dim);
         R(1257,27,313,82,"0b171eea");
         T(1280,64,$"第 {world.Day:00} 天",21,TextColor,true);
         T(1280,91,status,18,Mint,true);
@@ -245,7 +245,7 @@ public partial class Main : Node2D
         else if(!details)
         {
             R(30,123,314,43,"0b171ecb");
-            T(48,152,world.Crouched?"下蹲中":!world.Grounded?"腾空中":"前往 07 号闸门探索旧工厂",18,Gold,true);
+            T(48,152,world.Crouched?"下蹲中":!world.Grounded?"腾空中":world.Town.Room?$"{Keys[Act.Panel]}  生活 · 休息和储物":$"{Keys[Act.Panel]}  市集 / 生活 · 住宿与出发",18,Gold,true);
         }
         int top=world.Raid.Active?269:173;
         R(30,top,314,68,"0b171edd");
@@ -308,7 +308,8 @@ public partial class Main : Node2D
         bool held=world.CanGift(1);
         T(1227,644,"应急口粮",22,TextColor,true);T(1227,677,held?"随身携带":world.Label(world.Root(1001)),19,Dim);
         if(world.Raid.Active) T(1138,742,"返回避难所后可与林岚交接",18,Dim);
-        else if(held || world.Contact) Button(1138,708,388,53,held?$"交给林岚    [ {Keys[Act.Use]} ]":$"取回口粮    [ {Keys[Act.Use]} ]",7,true);
+        else if(!scene.NearLan) T(1138,742,"在林岚当班时靠近她交接口粮",18,Dim);
+        else if(held || world.Contact) Button(1138,708,388,53,held?"交给林岚":"取回口粮",7,true);
         T(1138,794,$"世界物品总数    {world.Items.Count:N0} 件",18,Dim);
     }
 }

@@ -45,7 +45,7 @@ public partial class Main
     }
     void DrawLost()
     {
-        var roots=world.Places.Where(v=>v.Value.Parent is Gear.Stash or Gear.Home or Gear.Factory or Gear.Shop or Gear.Scavenger)
+        var roots=world.Places.Where(v=>Gear.OnFloor(v.Value.Parent) || v.Value.Parent is Gear.Stash or Gear.Shop or Gear.Scavenger)
             .Select(v=>v.Key).OrderByDescending(world.NearDrop).ToArray();
         int last=Math.Max(0,(roots.Length-1)/7);
         lostPage=Math.Clamp(lostPage,0,last);
@@ -74,7 +74,7 @@ public partial class Main
         Chip(229,724,136,"下一页",()=>lostPage++,false,lostPage<last);
         T(405,755,$"{lostPage+1} / {last+1}",18,Dim);
         T(1012,176,"流转记录",27,TextColor,true);
-        T(1012,221,"工厂遗留物可能被拾荒者带往旧货商处。",18,Dim);
+        T(1012,221,"地表遗留物可能被拾荒者带往旧货商处。",18,Dim);
         int row=0;
         foreach(string entry in world.History.Take(11))T(1012,288+row++*44,entry,17,row==1?Mint:Dim,false,516);
     }
@@ -88,7 +88,7 @@ public partial class Main
             Outcome.Captured when world.CaptureVariant==0=>("被困在岗亭","巡逻员扣下了你。用代金券或随身零件换路条，也可以等换岗。"),
             Outcome.Captured=>("临时扣留","仓库缺人搬货，守卫愿意用一班工换你离开。你也可以等待放行。"),
             _=>("独自醒来","车间里安静了下来。你能沿着旧管线慢慢回到南门。")};
-        T(315,239,"旧工厂    /    脱险",20,Gold,true);
+        T(315,239,world.Label(world.Site)+"    /    脱险",20,Gold,true);
         T(315,313,title,43,TextColor,true);
         T(315,372,story,22);
         T(315,425,$"代金券  {world.Credits}     随身零件  {(world.PaymentPart==0?"无":"#"+world.PaymentPart)}     受伤部位  {world.Wounds.Count(x=>x>0)}",20,Dim);

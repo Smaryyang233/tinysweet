@@ -114,35 +114,30 @@ public partial class Shelter
     bool Clear(Vector2 p)=>Math.Abs(p.X)<9.04f && Math.Abs(p.Y)<9.04f && !blocks.Any(r=>r.HasPoint(p));
     public void UpdateScene(World world,float dt,double phase,bool controlled,Vector2? testDirection=null,bool? testCrouch=null)
     {
-        SetFactory(world.Raid.Active);
+        SetFactory(world.Raid.Active,world.Raid.Active && world.Raid.Greenhouse,world.Town.Room);
         Equipment(world);
         Move(world,dt,controlled,testDirection,testCrouch);
         if(world.Raid.Active)
         {
-            Location=AtExit?"南门撤离区":"装配车间";
+            Location=AtExit?"南门撤离区":glass?"水培走廊":"装配车间";
             NearLan=false;
             FactoryCamera();
             return;
         }
         var player=new Vector2(world.PlayerX,world.PlayerZ);
         hero.Root.Visible=true;
-        Location=Math.Abs(player.X)>3 ? (player.Y<0 ? (player.X<0?"医疗站":"公共厨房") : (player.X<0?"维修间":"种植室")) :
-            player.Y < -5?"七号闸门":"中央大厅";
-        for(int i=0;i<walkers.Count;i++)
+        if(inRoom)
         {
-            var w=walkers[i];
-            float t=(float)phase*.5f+i*2.34f;
-            int s=i%2==0?-1:1;
-            float z=i switch {0=>.12f,1=>-1.18f,2 or 3=>-4.63f,4 or 5=>5.65f,_=>7.62f};
-            float x=i==0?-1.92f:s*(i>=6?1.98f:3f);
-            if(i>0) z+=1.42f*MathF.Sin(t);
-            if(i>0 && Math.Abs(z-player.Y)<1.25f && Math.Abs(x-player.X)<.96f)
-                x-=s*(1.25f-Math.Abs(z-player.Y))*.8f;
-            w.Root.Position=new(x,0,z);
-            w.Root.Rotation=new(0,i==0?.97f:MathF.Cos(t)>0?0:Mathf.Pi,0);
-            Animate(w,t*10, i==0?0:MathF.Abs(MathF.Cos(t)));
+            NearLan=false;
+            Location="07-B 宿舍";
+            UpdateCamera();
+            return;
         }
-        NearLan=hero.Root.Position.DistanceTo(walkers[0].Root.Position)<3.25f;
+        Location=AtMarket?"避难所市集":AtRoomDoor?"宿舍入口":Math.Abs(player.X)>3 ?
+            (player.Y<0 ? (player.X<0?"医疗站":"公共厨房") : (player.X<0?"维修间":"种植室")) :
+            player.Y < -5?"七号闸门":"中央大厅";
+        PositionNeighbors(world,player,phase);
+        NearLan=walkers[0].Root.Visible && hero.Root.Position.DistanceTo(walkers[0].Root.Position)<3.25f;
         UpdateCamera();
     }
 
@@ -155,6 +150,7 @@ public partial class Shelter
         for(float t=.45f;t<=length;t+=.15f)
         {
             var at=focus+beam*t;
+            if(inRoom){if(Math.Abs(at.X)>4.65f || Math.Abs(at.Z)>4.65f || at.Y>4.3f){length=t-.15f;break;}continue;}
             if(Math.Abs(at.X)>9.1f || Math.Abs(at.Z)>9.1f ||
                (at.Z< -7.4f && Math.Abs(at.X)<3.3f) ||
                (at.Y<4.16f && blocks.Take(5).Skip(1).Any(b=>b.HasPoint(new(at.X,at.Z)))))

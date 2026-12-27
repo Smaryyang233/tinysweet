@@ -12,7 +12,10 @@ public partial class Main
         if(NearbyItem!=0)return $"取回 {world.Label(NearbyItem)}  ·  #{NearbyItem}";
         if(!r.Active)
         {
-            if(scene.NearGate) return "前往旧工厂";
+            if(world.Town.Room)return world.PlayerZ>2.6f?"返回大厅":"查看住处、休息与账本";
+            if(scene.AtMarket)return "逛市集";
+            if(scene.AtRoomDoor)return "进入个人宿舍";
+            if(scene.NearGate)return scene.AtGardenGate?"前往废弃温室":"前往旧工厂   ·   闸门右侧去温室";
             if(scene.NearLan && (world.CanGift(1)||world.CanGift(0))) return world.Items[1001].Owner==0?"把应急口粮交给林岚":"向林岚取回口粮";
             return "";
         }
@@ -23,17 +26,23 @@ public partial class Main
     private void Use()
     {
         if(weekLeft>0) return;
+        if(clock.Paused && (scene.NearGate || scene.AtExit || scene.AtRoomDoor || world.Town.Room)){note=$"按 {Keys[Act.Pause]} 继续时间后再移动到其他区域。";return;}
         var r=world.Raid;
         if(NearbyItem!=0)
         {
             long item=NearbyItem;
             note=world.Recover(item)?$"取回 {world.Label(item)}":"没有足够的收纳空间";
         }
+        else if(!r.Active && world.Town.Room)
+        {
+            if(world.PlayerZ>2.6f)RoomChange();else OpenTown(5);
+        }
+        else if(!r.Active && scene.AtRoomDoor)RoomChange();
+        else if(!r.Active && scene.AtMarket)OpenTown(4);
         else if(scene.NearGate && !r.Active)
         {
             if(!world.Grounded){note="落地后才能出发。";return;}
-            world.EnterFactory();
-            ChangeMap("已到旧工厂。搜集黄色物资箱，返回身后的南门撤离。");
+            Travel(scene.AtGardenGate);
         }
         else if(r.Active)
         {
@@ -84,7 +93,7 @@ public partial class Main
         if(a==Act.Reload && r.Reload<=0){r.BeginReload();r.Reload*=world.HandFactor;}
         if(a==Act.Consume)
         {
-            long id=world.Places.Keys.Where(n=>n!=1001 && world.Carried(n) && world.Items[n].Kind is Goods.Water or Goods.Meal)
+            long id=world.Places.Keys.Where(n=>n!=1001 && world.Carried(n) && world.Items[n].Kind is Goods.Stew or Goods.Water or Goods.Meal)
                 .OrderBy(n=>world.Items[n].Kind==Goods.Water?r.Water:r.Energy).ThenBy(world.Delay).FirstOrDefault();
             if(!world.QueueUse(id))note=world.Pending==null?"没有可用水或口粮。":"正在取用物品。";
         }

@@ -59,12 +59,12 @@ public sealed partial class World
             if(Items[id].Kind!=Goods.Parts)Drop(id);
         if(Incident==Outcome.Friend)
         {
-            foreach(long id in Children(Gear.Factory).Where(NearDrop).ToArray())
+            foreach(long id in Children(Site).Where(NearDrop).ToArray())
                 if(!Recover(id))RelocateItem(id,new(Gear.Stash));
         }
         else if(Incident==Outcome.Stranger)
         {
-            long id=Children(Gear.Factory).FirstOrDefault(n=>NearDrop(n)&&Items[n].Kind==Goods.Pistol);
+            long id=Children(Site).FirstOrDefault(n=>NearDrop(n)&&Items[n].Kind==Goods.Pistol);
             if(id!=0)
             {
                 RelocateItem(id,new(Gear.Scavenger,Since:Minutes));
@@ -90,7 +90,7 @@ public sealed partial class World
     public bool Resolve(RescueChoice choice)
     {
         if(!Allowed(choice))return false;
-        if(choice==RescueChoice.Pay)Credits-=25;
+        if(choice==RescueChoice.Pay)Record("脱险支出",-25);
         if(choice==RescueChoice.Parts)
         {
             long part=PaymentPart;
@@ -110,19 +110,23 @@ public sealed partial class World
     {
         if(Raid.Active || (hospital && Credits<20))return false;
         Pending=null;
-        if(hospital)Credits-=20;
+        Record(hospital?"诊疗":"休养",hospital?-20:0);
         Advance(hospital?180:480);
+        RecoverRest(hospital);
+        return true;
+    }
+    void RecoverRest(bool hospital)
+    {
         for(int i=0;i<6;i++) Wounds[i]=hospital?0:Math.Max(0,Wounds[i]-35);
         Raid.Health=hospital?100:Math.Min(100,Raid.Health+40);
         Breath=StaminaCap;
-        return true;
     }
     public bool OddJob()
     {
         if(Raid.Active)return false;
         Pending=null;
         Advance((int)Math.Ceiling(90*HandFactor));
-        Credits+=20;
+        Record("维修零工",20,(int)Math.Ceiling(90*HandFactor));
         return true;
     }
     public bool BuyBandage()
@@ -130,7 +134,7 @@ public sealed partial class World
         if(Raid.Active || Credits<5)return false;
         long id=Issue(Goods.Bandage,0);
         if(!AutoPlace(id))RelocateItem(id,new(Gear.Stash));
-        Credits-=5;
+        Record("购买绷带",-5);
         return true;
     }
 }

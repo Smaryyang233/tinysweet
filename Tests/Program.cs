@@ -31,7 +31,7 @@ try
     Saves.Save(resumed,slot);
     resumed=Saves.Load(slot,out _);
     for(int m=4057;m<World.Week;m++) resumed.Advance(1);
-    Check(complete.Day==8 && complete.Time==420 && complete.Shifts==14000 && complete.Transfers>0 &&
+    Check(complete.Day==8 && complete.Time==420 && complete.Shifts==994*14+6*7-3 && complete.Transfers>0 &&
           complete.People.Length==1000 && complete.Items.Count==initial,"seven days, 1000 residents");
     Check(Saves.Digest(complete)==Saves.Digest(resumed),"continuous vs reloaded, different step sizes");
     Saves.Save(complete,slot);
@@ -69,8 +69,9 @@ try
           restored.Gathered==0 && restored.Pickup(0),"refresh only on new outing");
     for(int n=0;n<10 && restored.Incident==Outcome.None;n++)
         if(restored.Raid.Tick(2,false,true))restored.ReceiveHit(n%6);
+    int beforeRescue=restored.Minutes;
     int wait=restored.RescueMinutes(RescueChoice.Wait);
-    Check(restored.Raid.Health==0 && restored.Resolve(RescueChoice.Wait) && restored.Minutes==World.Start+wait &&
+    Check(restored.Raid.Health==0 && restored.Resolve(RescueChoice.Wait) && restored.Minutes==beforeRescue+wait &&
           restored.Items.Count==initial+7,"rescue keeps identities");
     var w=World.Create();
     long bag=w.Worn(Gear.Back),belt=w.Worn(Gear.Waist);
@@ -99,7 +100,7 @@ try
     w.Advance(720);
     Saves.Save(w,slot);
     w=Saves.Load(slot,out _);
-    Check(w.Root(bag)==Gear.Shop && w.Root(bandage)==Gear.Shop && w.OddJob() && w.Recover(bag) &&
+    Check(w.Root(bag)==Gear.Shop && w.Root(bandage)==Gear.Shop && w.OddJob() && w.OddJob() && w.Recover(bag) &&
         w.Recover(kit) && !w.Recover(kit) && w.Items.Count==initial,"resale, repurchase once and original IDs");
     Check(w.QueueUse(bandage,3) && w.AdvanceUse(20)!="" && !w.Injured && !w.QueueUse(bandage,3),"targeted treatment");
     w.EnterFactory();w.Credits=0;w.Wounds[2]=w.Wounds[3]=100;w.BeginRescue();w.Incident=Outcome.Captured;
@@ -161,6 +162,81 @@ try
         site.Validate();
     }
     Check(outcomes.SetEquals([Outcome.Captured,Outcome.Alone,Outcome.Stranger]),"50 encounter seeds and nonlethal recovery");
+    // Branch two three-day lives from identical bytes. No emergency assistance or free starter sales.
+    Saves.Save(World.Create(),slot);
+    var local=Saves.Load(slot,out _);
+    var scout=Saves.Load(slot,out _);
+    void Do(World actor,Deal deal,Goods good=Goods.Meal)
+    {
+        string reason=actor.Trade(deal,good);
+        if(reason!="")throw new Exception($"{deal} at {actor.Time}: {reason}");
+    }
+    void Morning(World actor)
+    {
+        if(!actor.ToggleRoom())throw new Exception("enter room");
+        Do(actor,Deal.Sleep);
+        if(!actor.ToggleRoom())throw new Exception("leave room");
+        actor.Validate();
+    }
+    for(int day=1;day<=3;day++)
+    {
+        int startLocal=local.Credits,startScout=scout.Credits;
+        if(day==1){Do(local,Deal.Parts);Do(local,Deal.Repair);Do(local,Deal.Help);}
+        if(local.Time<480)local.Advance(480-local.Time);
+        if(day==2)
+        {
+            scout.Advance(60);
+            Check(local.People[1].State==Activity.Resting && local.Substitute && local.VegOpen && !scout.VegOpen && scout.Wanted==Goods.Greens &&
+                local.Wanted==Goods.Parts && local.Routine(3)=="代守菜摊","absence changes opening and orders");
+            Do(local,Deal.Parts);
+            Check(local.Trade(Deal.Supply)!="" && local.Have(Goods.Parts)==1,"substitute delays procurement");
+        }
+        for(int i=0;i<2;i++){Do(local,Deal.Greens);Do(local,Deal.Water);Do(local,Deal.Cook);}
+        Do(local,Deal.Wait);
+        Do(local,Deal.Dinner);Do(local,Deal.Dinner);
+        if(day==2)Do(local,Deal.Supply);
+        if(local.Trade(Deal.Dinner)=="")throw new Exception("duplicate dinner");
+        scout.EnterFactory(day!=3);
+        for(int i=0;i<6;i++)if(!scout.Pickup(i))throw new Exception("loot");
+        scout.Advance(90);
+        scout.ReturnHome();
+        if(day==2)for(int i=0;i<3;i++)Do(scout,Deal.Supply);
+        foreach(var kind in World.SaleGoods)
+            while(scout.Have(kind)>0)Do(scout,Deal.Sell,kind);
+        Morning(local);Morning(scout);
+        Console.WriteLine($"Day {day} | town {local.Credits-startLocal:+0;-0;0} ({local.Credits}) | field {scout.Credits-startScout:+0;-0;0} ({scout.Credits})");
+    }
+    Check(local.Minutes==World.Start+4320 && scout.Minutes==local.Minutes && local.Credits>=35 && scout.Credits>=35 &&
+        local.Town.Relief+scout.Town.Relief==0 && local.Raid.Number==0,"both routes cover 72 hours without aid");
+    Check(local.EnterFactory(true) && local.Pickup(0) && local.ReturnHome() && local.Trade(Deal.Sell,Goods.Greens)=="" &&
+        scout.Trade(Deal.Parts)=="" && scout.Trade(Deal.Repair)=="","swap professions without lock-in");
+    var garden=World.Create();
+    garden.EnterFactory(true);
+    garden.Pickup(0);
+    long veg=garden.Raid.Loot[0];
+    garden.Drop(veg);
+    garden.ReturnHome();garden.EnterFactory();
+    Check(!garden.NearDrop(veg) && !garden.Recover(veg),"different site cannot retrieve greenhouse drop");
+    garden.ReturnHome();garden.EnterFactory(true);
+    Saves.Save(garden,slot);
+    garden=Saves.Load(slot,out _);
+    Check(garden.Raid.Greenhouse && garden.Recover(veg) && !garden.Recover(veg),"persistent greenhouse ground identity");
+    garden.ReturnHome();
+    garden.ToggleRoom();garden.Store(veg);
+    Saves.Save(garden,slot);
+    garden=Saves.Load(slot,out _);
+    Check(garden.Town.Room && garden.Recover(veg) && !garden.EnterFactory(),"private room and locker roundtrip");
+    var stall=World.Create();
+    for(int i=0;i<3;i++)Do(stall,Deal.Parts);
+    int balance=stall.Credits;
+    Check(stall.Trade(Deal.Parts)!="" && stall.Credits==balance && stall.Have(Goods.Parts)==3,"finite stock and rejected transactions");
+    Do(stall,Deal.Repair);
+    Check(stall.Trade(Deal.Repair)!="" && stall.Have(Goods.Parts)==2,"repair cannot pay twice");
+    var old03=System.Text.Json.Nodes.JsonNode.Parse(Saves.Encode(stall))!.AsObject();
+    old03["Version"]=2;old03.Remove("Town");
+    File.WriteAllText(slot,old03.ToJsonString());
+    var imported=Saves.Load(slot,out backup);
+    Check(!backup && imported.Version==3 && imported.TodayNet==0 && imported.Have(Goods.Parts)==2,"v0.3 migration retains money and items");
     // Exercise pre-expedition JSON without ever writing into the source slot.
     var legacy=System.Text.Json.Nodes.JsonNode.Parse(Saves.Encode(complete))!.AsObject();
     foreach(var key in new[]{"Raid","Height","Crouched","Grounded","VerticalSpeed"}) legacy.Remove(key);
@@ -174,10 +250,11 @@ try
         var prior=Saves.Load(source,out backup);
         if(args[0]=="--site")
             Check(!backup && prior.Raid.Active && prior.Gathered==1 && prior.Items.Count==initial+1,"import v0.2 loaded cache");
-        else Check(!backup && !prior.Raid.Active && prior.Grounded && prior.Items.Count>=initial,"import archived v0.1 save");
+        else Check(!backup && !prior.Raid.Active && prior.Grounded && prior.Items.Count>=initial,"import archived world");
         Saves.Save(prior,slot);
         Check(Saves.Digest(prior)==Saves.Digest(Saves.Load(slot,out _)),"upgrade archived save in isolated slot");
     }
     Console.WriteLine($"Digest {Saves.Digest(complete)} | {Saves.Encode(complete).Length} bytes | {complete.Transfers} transfers");
 }
+catch(Exception ex){Console.Error.WriteLine(ex);Environment.ExitCode=1;}
 finally { dir.Delete(true); }

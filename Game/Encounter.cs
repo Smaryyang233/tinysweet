@@ -4,16 +4,16 @@ namespace TinySweet;
 
 public partial class Shelter
 {
-    private static bool Obstacle(Vector3 pos)
+    private bool Obstacle(Vector3 pos)
     {
         var ground=new Vector2(pos.X,pos.Z);
         if(Math.Abs(pos.X)>11.6f || Math.Abs(pos.Z)>13.12f) return true;
-        foreach(var r in shelves) if(pos.Y<3.31f && r.Grow(.08f).HasPoint(ground)) return true;
+        foreach(var r in shelves) if(pos.Y<(glass?2.33f:3.31f) && r.Grow(.08f).HasPoint(ground)) return true;
         foreach(var c in caches) if(pos.Y<1.04f && Chest(c).HasPoint(ground)) return true;
         return (barrier.HasPoint(ground) && pos.Y<LowTop) ||
             (passage.HasPoint(ground) && pos.Y>=Beam && pos.Y<3.5f);
     }
-    public static bool ClearSight(Vector3 start,Vector3 end)
+    public bool ClearSight(Vector3 start,Vector3 end)
     {
         int steps=Mathf.CeilToInt(start.DistanceTo(end)/.09f);
         for(int i=1;i<steps;i++) if(Obstacle(start.Lerp(end,(float)i/steps))) return false;

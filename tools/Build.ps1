@@ -15,7 +15,7 @@ function Assert-Result {
     if ($LASTEXITCODE -ne 0) { throw "Build step failed: $LASTEXITCODE" }
 }
 $env:NUGET_PACKAGES = Join-Path $root '.work/packages'
-$out = Join-Path $root 'artifacts/TinySweet-v0.3.1-win-x64'
+$out = Join-Path $root 'artifacts/TinySweet-v0.4.0-win-x64'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 if (!(Test-Path "$editor/_sc_")) { New-Item -ItemType File -Path "$editor/_sc_" | Out-Null }
 dotnet run --project Tests -c Release
@@ -26,7 +26,7 @@ Assert-Result
 Assert-Result
 & $godot --headless --path Game --quit-after 10 -- test-controls
 Assert-Result
-& $godot --headless --path Game --export-release 'Windows Desktop' '../artifacts/TinySweet-v0.3.1-win-x64/TinySweet.exe'
+& $godot --headless --path Game --export-release 'Windows Desktop' '../artifacts/TinySweet-v0.4.0-win-x64/TinySweet.exe'
 Assert-Result
 $env:TINYSWEET_NOTICES = Join-Path $out 'Godot-Licenses.txt'
 & $godot --headless --path Game --script ../tools/Notices.gd

@@ -4,6 +4,7 @@ namespace TinySweet.Sim;
 public sealed class Expedition
 {
     public int Number { get; set; }
+    public bool Greenhouse {get;set;}
     public bool Active { get; set; }
     public Goods[] Contents { get; set; }=[];
     public long[] Loot {get;set;}=new long[6];
@@ -79,15 +80,16 @@ public sealed partial class World
     public float VerticalSpeed {get;set;}
     public bool Crouched {get;set;}
     public bool Grounded {get;set;}=true;
-    public bool EnterFactory()
+    public bool EnterFactory(bool greenhouse=false)
     {
-        if(Raid.Active) return false;
+        if(Raid.Active || Town.Room) return false;
         int n=checked(Raid.Number+1);
         var rand=new Random(Seed^(n*7919));
         Goods[] goods=[Goods.Water,Goods.Meal,Goods.Parts,Goods.Tools,(Goods)rand.Next(4),(Goods)rand.Next(4)];
-        rand.Shuffle(goods.AsSpan());
+        if(greenhouse)goods=[Goods.Greens,Goods.Greens,Goods.Water,Goods.Greens,Goods.Water,Goods.Meal];
+        if(greenhouse)rand.Shuffle(goods.AsSpan(1));else rand.Shuffle(goods.AsSpan());
         Pending=null;
-        Raid=new Expedition{Health=Math.Max(1,Raid.Health),Active=true,Number=n,Contents=goods,GuardX=rand.Next(-2,3)};
+        Raid=new Expedition{Greenhouse=greenhouse,GuardHealth=greenhouse?0:3,Health=Math.Max(1,Raid.Health),Active=true,Number=n,Contents=goods,GuardX=rand.Next(-2,3)};
         Relocate(9);
         return true;
     }
@@ -98,6 +100,8 @@ public sealed partial class World
         Pending=null;
         Raid.Extracted=Gathered;
         Raid.Active=false;
+        Record((Raid.Greenhouse?"温室":"工厂")+$"撤离 · {Raid.Extracted} 件 · 返程",-Math.Min(Credits,4),45);
+        Advance(45);
         Relocate(2);
         return true;
     }

@@ -116,7 +116,7 @@ public partial class Main
             Press(Key.Space);
             for(int i=0;i<54;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
             if(!world.Grounded || world.PlayerZ>4.25f)throw new InvalidOperationException("auto vault");
-            if(Shelter.TraceEnd(new(0,1.4f,1),new(0,1.4f,-8)).Z< -1.4f)throw new InvalidOperationException("trace through cover");
+            if(scene.TraceEnd(new(0,1.4f,1),new(0,1.4f,-8)).Z< -1.4f)throw new InvalidOperationException("trace through cover");
             Press(Key.Key4);
             _Input(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left});
             if(world.Armed || world.Raid.Magazine!=8)throw new InvalidOperationException("holster fire");
@@ -148,7 +148,7 @@ public partial class Main
             for(int i=0;i<39;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Up,true);
             scene.UpdateScene(world,.02f,0,true,Vector2.Zero,false);
             if(!world.Crouched || world.PlayerZ> -1.75f) throw new InvalidOperationException("crouch clearance");
-            if(Shelter.ClearSight(new(0,1.65f,1),new(0,1.4f,-8))) throw new InvalidOperationException("shelf occlusion");
+            if(scene.ClearSight(new(0,1.65f,1),new(0,1.4f,-8))) throw new InvalidOperationException("shelf occlusion");
             world.PlayerX=-4;world.PlayerZ=8.6f;
             scene.UpdateScene(world,.04f,0,true,Vector2.Zero,false);
             Press(Key.E);
@@ -206,7 +206,27 @@ public partial class Main
             bindings.Read(slot+".cfg");
             if(bindings.Find(-2)!=Act.Fire || bindings.Find((long)Key.Key4)!=Act.Jump ||
                 bindings[Act.Aim]==bindings[Act.Fire])throw new InvalidOperationException("legacy conflicting binds");
-            GD.Print("PASS ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
+            world=World.Create();clock=new Clock();
+            Stand(3.4f,0);
+            Press(Key.E);
+            if(!details || fieldTab!=4)throw new InvalidOperationException("walk to stall");
+            Press(Key.P);
+            Exchange(Deal.Parts);
+            if(world.Credits!=35 || world.Have(Goods.Parts)>0)throw new InvalidOperationException("paused trade");
+            Press(Key.P);Press(Key.Escape);
+            Stand(1.9f,-6.6f);
+            Press(Key.E);
+            if(world.Site!=Gear.Greenhouse || scene.Location!="水培走廊")throw new InvalidOperationException("east gate");
+            Stand(0,11);
+            Press(Key.E);
+            Stand(0,6.8f);
+            Press(Key.E);
+            if(!world.Town.Room)throw new InvalidOperationException("dorm entry");
+            Press(Key.F5);Press(Key.F9);Press(Key.P);
+            Stand(0,3.7f);
+            Press(Key.E);
+            if(world.Site!=Gear.Home)throw new InvalidOperationException("dorm exit");
+            GD.Print("PASS stall, pause, garden gate, dorm, ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
             GetTree().Quit();
         }
         catch(Exception e) { GD.PrintErr(e.ToString()); GetTree().Quit(1); }

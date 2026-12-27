@@ -46,7 +46,7 @@ public partial class Shelter : Node3D
         ResetAction();
         camera.Fov=58;
         hero.Root.Rotation=new(0,Mathf.Pi,0);
-        foreach(var walker in walkers) walker.Root.Visible=!outside;
+        foreach(var walker in walkers) walker.Root.Visible=!outside && !inRoom;
         CenterView();
     }
 
@@ -295,13 +295,18 @@ public partial class Shelter : Node3D
             Lamp(this,"ffad56",side*3.7f,2.5f,-1.19f,4.5f,1.23f);
         }
         Lamp(this,"ffd397",0,4.64f,2.6f,5.3f,.86f);
+        BuildStall();
         foreach(var n in GetChildren()) if(n is Node3D obj && n is not DirectionalLight3D) homeNodes.Add(obj);
         hero=Person(Orange,0,2,true);
-        string[] coats=["53958c","a95e40","55748d","8870a1","ae883e","658250","527677","c57651"];
-        for(int i=0;i<coats.Length;i++) walkers.Add(Person(coats[i],0,0,false));
-        var label=new Label3D{Text="林岚",Font=lettering,FontSize=50,PixelSize=.0037f,Modulate=new Color("a2ffdf"),
-            OutlineSize=12,Position=new(0,2.19f,0),Billboard=BaseMaterial3D.BillboardModeEnum.Enabled};
-        walkers[0].Root.AddChild(label);
+        string[] coats=["53958c","9c5541","55748d","8870a1","ae883e","658250"];
+        for(int i=0;i<coats.Length;i++)
+        {
+            var person=Person(coats[i],0,0,false);
+            walkers.Add(person);
+            var label=new Label3D{Text=World.Neighbors[i].Name,Font=lettering,FontSize=50,PixelSize=.0037f,Modulate=new Color("a2ffdf"),
+                OutlineSize=12,Position=new(0,2.19f,0),Billboard=BaseMaterial3D.BillboardModeEnum.Enabled};
+            person.Root.AddChild(label);
+        }
         AddChild(camera); camera.Current=true;
     }
 }

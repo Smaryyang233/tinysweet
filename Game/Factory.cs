@@ -11,16 +11,31 @@ public partial class Shelter
     bool outside;
     public float Hurt=>hurt;
 
-    void SetFactory(bool active)
+    bool glass,inRoom;
+    Node3D workshop=null!,garden=null!,bunk=null!;
+    void SetFactory(bool active,bool greenhouse=false,bool room=false)
     {
-        if(active==outside) return;
-        outside=active;
-        if(factory==null) BuildFactory();
-        factory!.Visible=active;
-        foreach(var n in homeNodes) n.Visible=!active;
-        foreach(var w in walkers) w.Root.Visible=!active;
-        guard.Root.Visible=active;
-        gun.Visible=active;
+        if(active==outside && glass==greenhouse && room==inRoom)return;
+        if(factory==null && active) BuildFactory();
+        outside=active;glass=greenhouse;inRoom=room;
+        if(room && bunk==null)bunk=BuildRoom();
+        if(bunk!=null)bunk.Visible=room;
+        if(factory!=null)
+        {
+            factory.Visible=active;
+            workshop.Visible=!glass;
+            if(glass && garden==null)garden=BuildGarden();
+            if(garden!=null)garden.Visible=glass;
+            for(int i=0;i<indicators.Count;i++)
+            {
+                var c=caches[i];
+                indicators[i].GetParent<Node3D>().Position=new(c.X,0,c.Y);
+            }
+            guard.Root.Visible=active && !glass;
+            gun.Visible=active;
+        }
+        foreach(var n in homeNodes)n.Visible=!active && !room;
+        foreach(var w in walkers)w.Root.Visible=!active && !room;
         Nearby=-1;
         Danger=false;
         Hit=Flash=hurt=0;
@@ -29,7 +44,7 @@ public partial class Shelter
     private void BuildFactory()
     {
         factory=Group(this,0,0,0);
-        var g=factory;
+        var g=workshop=Group(factory,0,0,0);
         var rng=new Random(418);
         const string rust="b6542c", ochre="df9c38", blue="283e4b";
         B(g,Dark,0,-.24f,0,25,.35f,29);
@@ -125,10 +140,11 @@ public partial class Shelter
         for(int i=0;i<caches.Length;i++)
         {
             var c=caches[i];
-            B(g,Dark,c.X,.44f,c.Y,1.2f,.88f,.88f);
-            B(g,"5d7358",c.X,.46f,c.Y,1.23f,.68f,.91f);
-            foreach(float a in new[]{-.4f,.4f}) B(g,Iron,c.X+a,.49f,c.Y,.135f,.93f,.955f);
-            var top=Group(g,c.X,.92f,c.Y);
+            var bin=Group(factory,c.X,0,c.Y);
+            B(bin,Dark,0,.44f,0,1.2f,.88f,.88f);
+            B(bin,"5d7358",0,.46f,0,1.23f,.68f,.91f);
+            foreach(float a in new[]{-.4f,.4f}) B(bin,Iron,a,.49f,0,.135f,.93f,.955f);
+            var top=Group(bin,0,.92f,0);
             B(top,ochre,0,0,0,1.265f,.17f,.96f);
             B(top,"!"+Warm,0,.014f,0,.43f,.089f,1.016f);
             B(top,"!"+Warm,0,.086f,0,.48f,.025f,.19f);

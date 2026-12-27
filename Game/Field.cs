@@ -59,11 +59,12 @@ public partial class Main
         R(0,0,1600,900,"071219f5");
         R(46,44,6,42,Mint);
         T(70,77,"个人档案",31,TextColor,true);
-        string[] names=["随身装备","伤病与康复","储物与失物","居民"];
-        for(int i=0;i<4;i++)
+        string[] names=["随身装备","伤病与康复","储物与失物","居民","市集","生活"];
+        int[] edges=[247,394,549,704,786,868,950];
+        for(int i=0;i<names.Length;i++)
         {
             int tab=i;
-            Chip(265+i*163,41,154,names[i],()=>fieldTab=tab,i==fieldTab);
+            Chip(edges[i],41,edges[i+1]-edges[i]-7,names[i],()=>fieldTab=tab,i==fieldTab);
         }
         T(960,74,$"{world.Credits} 券",21,Gold,true);
         T(1074,74,$"第 {world.Day} 天   {world.Time/60:00}:{world.Time%60:00}",20,TextColor,true);
@@ -76,10 +77,13 @@ public partial class Main
             case 2: DrawLost();break;
             case 3:
                 DrawPanel();
+                DrawRoster();
                 T(80,210,"林岚   /   大厅餐桌",30,Mint,true);
                 T(80,269,world.Contact?"她收到过你的口粮，外出遇险时可能带你和装备一起回来。":"靠近林岚，送出编号 1001 的应急口粮，建立救援联系。",22);
                 T(80,333,$"用 {Keys[Act.Use]} 交接物品。取回口粮会结束这段互助关系。",19,Dim);
                 break;
+            case 4: DrawMarket();break;
+            case 5: DrawLife();break;
         }
         R(46,823,1508,1,Line);
         string hint=fieldTab==0?$"选中后点空格或容器放置    /    {Keys[Act.Reload]} 旋转    /    右键取消选择":"外出时世界仍在运行，可暂停时间查看档案";
@@ -91,7 +95,7 @@ public partial class Main
             Chip(825,838,140,"取消取用",world.CancelUse);
         }
         else T(49,868,noticeTime>0?note:hint,19,noticeTime>0?Gold:Dim,true,948);
-        T(998,868,world.Raid.Active?$"生命 {world.Raid.Health}     水分 {world.Raid.Water:0}     体力 {world.Raid.Energy:0}":"第七避难所",19,scene.Danger && world.Raid.Active?Coral:Dim,true,328,HorizontalAlignment.Right);
+        T(998,868,world.Raid.Active?$"生命 {world.Raid.Health}     水分 {world.Raid.Water:0}     体力 {world.Raid.Energy:0}":world.Town.Room?"07-B 宿舍":"第七避难所",19,scene.Danger && world.Raid.Active?Coral:Dim,true,328,HorizontalAlignment.Right);
         T(1343,868,clock.Paused?"时间暂停":$"时间流动  ×{clock.Speed}",19,clock.Paused?Gold:Mint,true,208,HorizontalAlignment.Right);
     }
     void MoveTo(Place p)
@@ -207,7 +211,7 @@ public partial class Main
         string description=key==1001?"林岚的互助口粮，前往餐桌交接":container?$"内部 {spec.Columns} × {spec.Rows} 格    ·    直接存放 {world.Children(key).Count()} 件":world.Label(world.Places[key].Parent)+"   /   "+(turned?"已旋转":"原始方向");
         T(1064,583,description,18,Gold);
         bool med=world.Items[key].Kind==Goods.Bandage;
-        bool supply=world.Items[key].Kind is Goods.Water or Goods.Meal && key!=1001 && world.Raid.Active;
+        bool supply=world.Items[key].Kind is Goods.Stew or Goods.Water or Goods.Meal && key!=1001 && world.Raid.Active;
         Chip(1064,617,223,equip?"穿戴":container?"打开容器":med?"选择伤处":"取用",()=>{
             if(equip)MoveTo(new(spec.Mount));
             else if(container)opened=key;
