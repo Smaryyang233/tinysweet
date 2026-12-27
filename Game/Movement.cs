@@ -23,12 +23,17 @@ public partial class Shelter
         new(-4,7.4f),new(6.45f,3.65f),new(-9.4f,.35f),new(9.35f,-4.4f),new(-7.95f,-9.8f),new(2,-10)];
     static Rect2 Chest(Vector2 p)=>new(p.X-.6f,p.Y-.44f,1.2f,.88f);
     static bool LowRoof(World w,Vector2 p)=>w.Raid.Active && passage.Grow(.34f).HasPoint(p);
-    static float Ground(World w,Vector2 p)=>w.Raid.Active && barrier.Grow(.34f).HasPoint(p)?LowTop:0;
+    static float Ground(World w,Vector2 p)
+    {
+        if(!w.Raid.Active)return 0;
+        if(barrier.Grow(.34f).HasPoint(p))return LowTop;
+        foreach(var c in caches)if(Chest(c).Grow(.34f).HasPoint(p))return 1.04f;
+        return 0;
+    }
     static bool Solid(Vector2 point,float pad)
     {
         if(Math.Abs(point.X)>12-pad || Math.Abs(point.Y)>14-pad) return true;
         foreach(var rect in shelves) if(rect.Grow(pad).HasPoint(point)) return true;
-        foreach(var center in caches) if(Chest(center).Grow(pad).HasPoint(point)) return true;
         return false;
     }
     bool CanMove(World w,Vector2 p)
@@ -58,11 +63,13 @@ public partial class Shelter
             .Normalized().Rotated(-yaw):Vector2.Zero;
         if(w.Breath<=3)winded=true;
         if(w.Breath>=25)winded=false;
-        bool sprint=!winded && w.CanRun && controlled && !w.Crouched && Keys.Held(Act.Run);
-        float speed=w.Crouched?1.56f:sprint?5.8f:3.35f;
+        UpdateAim(w,controlled,dt);
+        AdvanceTraversal(w,dt,controlled,ref player);
+        bool sprint=!Vaulting && !Aiming && !winded && w.CanRun && controlled && !w.Crouched && Keys.Held(Act.Run);
+        float speed=w.Crouched?1.56f:Aiming?1.9f:sprint?5.8f:3.35f;
         if(w.Raid.Active && (w.Raid.Energy<=0 || w.Raid.Water<=0)) speed*=.58f;
         // Short substeps avoid tunnelling into a barrier at low frame rates.
-        for(float left=Math.Min(dt,.15f);left>0;)
+        for(float left=Vaulting?0:Math.Min(dt,.15f);left>0;)
         {
             float h=Math.Min(left,1f/100);
             left-=h;
@@ -87,7 +94,9 @@ public partial class Shelter
         float tuck=(!w.Grounded?.56f:0)+bend*1.25f;
         float drop=.68f*(1-MathF.Cos(1.25f*bend));
         hero.Torso.Position-=Vector3.Up*drop;
-        hero.Torso.Rotation=new(bend*.45f,0,0);
+        float reach=MathF.Sin(Mathf.Pi*VaultProgress);
+        hero.Torso.Rotation=new(bend*.45f+reach*.64f,0,reach*.22f);
+        VaultAvailable=FindCrossing(w)!=null;
         for(int i=0;i<2;i++)
         {
             var thigh=hero.Legs[i];
@@ -95,11 +104,13 @@ public partial class Shelter
             thigh.Rotation-=new Vector3(tuck,0,0);
             hero.Knees[i].Rotation=new(2*tuck,0,0);
             hero.Boots[i].Rotation=new(-tuck,0,0);
-            if(!w.Grounded) hero.Arms[i].Rotation=new((i*2-1)*.6f,0,(i*2-1)*.8f);
+            if(Vaulting)hero.Arms[i].Rotation=new(-.85f+reach*.68f,0,(i*2-1)*.4f);
+            else if(!w.Grounded) hero.Arms[i].Rotation=new((i*2-1)*.6f,0,(i*2-1)*.8f);
         }
         cameraLift=dt==0?w.Height*.7f:Mathf.Lerp(cameraLift,w.Height*.7f,1-MathF.Exp(-12*dt));
         NearGate=!w.Raid.Active && Math.Abs(player.X)<2.65f && player.Y< -5.55f;
         AtExit=w.Raid.Active && Math.Abs(player.X)<2.6f && player.Y>10.5f;
+        if(gun!=null)gun.Visible=w.Armed && !Vaulting;
         if(w.Raid.Active) UpdateRaid(w,dt,sprint && IsMoving);
     }
 }

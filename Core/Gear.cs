@@ -29,6 +29,28 @@ public sealed partial class World
 {
     // Each physical object has just one parent. Owner is an index of the current root for NPC transfers.
     public Dictionary<long,Place> Places {get;set;}=[];
+    public bool WeaponDrawn {get;set;}=true;
+    public bool Armed=>Raid.Active && WeaponDrawn && Worn(Gear.Holster)!=0;
+    public string SwitchWeapon()
+    {
+        if(Worn(Gear.Holster)==0)
+        {
+            long gun=Places.Keys.FirstOrDefault(id=>Carried(id) && Items[id].Kind==Goods.Pistol);
+            if(gun==0 || MoveGear(gun,new(Gear.Holster))!="")return "没有随身手枪";
+            WeaponDrawn=true;
+        }
+        else WeaponDrawn=!WeaponDrawn;
+        if(!WeaponDrawn)Raid.Reload=0;
+        return WeaponDrawn?"已拔枪":"已收枪";
+    }
+    public string FirstAid()
+    {
+        if(Pending!=null)return "正在取用其他物品";
+        if(!Injured)return "当前没有伤口";
+        var id=Places.Keys.Where(n=>Items[n].Kind==Goods.Bandage && Carried(n)).OrderBy(Delay).FirstOrDefault();
+        int part=Array.IndexOf(Wounds,Wounds.Max());
+        return QueueUse(id,part)?$"正在包扎{Parts[part]}":"没有随身绷带";
+    }
     public Access? Pending {get;set;}
     public List<string> History {get;set;}=[];
     public long Site=>Raid.Active?Gear.Factory:Gear.Home;
@@ -117,6 +139,9 @@ public sealed partial class World
     void RelocateItem(long id,Place place)
     {
         if(Pending!=null && InTree(Pending.Item,id)) Pending=null;
+        if(Places.TryGetValue(id,out var previous) && previous.Parent==Gear.Holster && place.Parent!=Gear.Holster)
+            Raid.Reload=0;
+        if(place.Parent==Gear.Holster)WeaponDrawn=true;
         Places[id]=place;
         int owner=Gear.Owner(Root(id));
         void SetOwner(long n)

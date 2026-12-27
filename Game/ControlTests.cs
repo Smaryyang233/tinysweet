@@ -74,11 +74,59 @@ public partial class Main
             if(peak<1 || !world.Grounded || world.Height!=0) throw new InvalidOperationException("landing");
             for(int i=0;i<75;i++) scene.UpdateScene(world,.02f,0,true,Vector2.Up);
             if(world.PlayerZ<5.73f || world.PlayerZ>5.87f) throw new InvalidOperationException("barrier collision");
+            if(!scene.VaultAvailable)throw new InvalidOperationException("front barrier not found");
             Press(Key.Space);
+            for(int i=0;i<8;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!world.Grounded || scene.Vaulting)throw new InvalidOperationException("early vault");
+            _Input(new InputEventKey{Keycode=Key.Space,Pressed=false});
+            if(world.Grounded || scene.Vaulting)throw new InvalidOperationException("tap must jump");
             for(int i=0;i<54;i++) scene.UpdateScene(world,.02f,0,true,Vector2.Up);
             if(world.PlayerZ>=4 || !world.Grounded) throw new InvalidOperationException("jump over barrier");
             scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
             if(scene.Danger || scene.Aimed) throw new InvalidOperationException("hidden guard");
+            void Stand(float x,float z)
+            {
+                world.PlayerX=x;world.PlayerZ=z;
+                for(int i=0;i<8;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            }
+            Stand(0,4.12f);
+            if(scene.VaultAvailable)throw new InvalidOperationException("barrier behind");
+            Stand(2.45f,5);
+            if(scene.VaultAvailable)throw new InvalidOperationException("barrier to side");
+            Stand(0,-.86f);
+            if(scene.VaultAvailable)throw new InvalidOperationException("high shelf");
+            Stand(0,5.83f);
+            Press(Key.Space);
+            scene.Orbit(new Vector2(628.32f,0));
+            Stand(0,5.83f);
+            Stand(0,5.83f);
+            if(scene.Vaulting || !world.Grounded)throw new InvalidOperationException("turned during hold");
+            world.Raid.GuardX=2;
+            Stand(2,-10.87f);
+            if(scene.VaultAvailable)throw new InvalidOperationException("guard in landing area");
+            scene.CenterView();
+            Stand(-4,8.29f);
+            if(!scene.VaultAvailable)throw new InvalidOperationException("low crate");
+            Press(Key.Space);
+            for(int i=0;i<25;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!scene.Vaulting || world.Height<1.04f)throw new InvalidOperationException("vault clearance");
+            for(int i=0;i<35;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(scene.Vaulting || !world.Grounded || world.PlayerZ>6.62f)throw new InvalidOperationException("vault landing");
+            Stand(0,5.82f);
+            Press(Key.Space);
+            for(int i=0;i<54;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!world.Grounded || world.PlayerZ>4.25f)throw new InvalidOperationException("auto vault");
+            if(Shelter.TraceEnd(new(0,1.4f,1),new(0,1.4f,-8)).Z< -1.4f)throw new InvalidOperationException("trace through cover");
+            Press(Key.Key4);
+            _Input(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left});
+            if(world.Armed || world.Raid.Magazine!=8)throw new InvalidOperationException("holster fire");
+            Press(Key.Key4);
+            _Input(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right});
+            for(int i=0;i<10;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(!scene.Aiming || scene.SightZoom<.99f)throw new InvalidOperationException("hold aim");
+            _Input(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Right});
+            for(int i=0;i<10;i++)scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
+            if(scene.Aiming || scene.SightZoom>0)throw new InvalidOperationException("release aim");
             world.PlayerX=3.5f;world.PlayerZ=-3.5f;world.Raid.GuardX=2.8f;
             scene.UpdateScene(world,.02f,0,true,Vector2.Zero);
             if(!scene.Danger) throw new InvalidOperationException("guard did not detect player");
@@ -88,7 +136,9 @@ public partial class Main
             for(int i=0;i<3;i++)
             {
                 _Input(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left});
+                if(!scene.ShotVisible)throw new InvalidOperationException("missing tracer");
                 scene.UpdateScene(world,.25f,0,true,Vector2.Zero);
+                if(scene.ShotVisible)throw new InvalidOperationException("stale tracer");
             }
             if(world.Raid.GuardHealth!=0 || world.Raid.Magazine!=5) throw new InvalidOperationException("defeat guard");
             scene.CenterView();
@@ -144,7 +194,19 @@ public partial class Main
             Press(Key.Enter);
             if(!LookEnabled || clock.Paused || world.PlayerZ!=1.8f || world.Items[1001].Owner!=1)
                 throw new InvalidOperationException("continue");
-            GD.Print("PASS bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
+            world.Wounds[4]=80;
+            Press(Key.Key5);
+            if(world.Pending?.Part!=4)throw new InvalidOperationException("quick bandage");
+            Press(Key.Key6);
+            if(world.Pending!=null)throw new InvalidOperationException("cancel healing");
+            var legacy=new ConfigFile();
+            legacy.SetValue("keys","Jump",(long)Key.Key4);
+            legacy.SetValue("keys","Fire",-2L);
+            legacy.Save(slot+".cfg");
+            bindings.Read(slot+".cfg");
+            if(bindings.Find(-2)!=Act.Fire || bindings.Find((long)Key.Key4)!=Act.Jump ||
+                bindings[Act.Aim]==bindings[Act.Fire])throw new InvalidOperationException("legacy conflicting binds");
+            GD.Print("PASS ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
             GetTree().Quit();
         }
         catch(Exception e) { GD.PrintErr(e.ToString()); GetTree().Quit(1); }

@@ -146,8 +146,9 @@ public partial class Shelter
         B(gun,"a16543",0,-.068f,-.4f,.135f,.15f,.31f);
         Tube(gun,Rubber,0,0,.57f,.074f,.49f,2);
         B(gun,Iron,0,-.18f,.11f,.103f,.31f,.18f);
+        traces=[new Trace(this,false),new Trace(this,true)];
         spark=Group(gun,0,0,.91f);
-        Part(spark,"oval","!ffbe45",new(),new(.3f,.28f,.55f));
+        Part(spark,"oval","!ffbe45",new(),new(.15f,.14f,.36f));
     }
     const string GoldText="ffe4a0";
 }

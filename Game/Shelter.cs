@@ -43,6 +43,7 @@ public partial class Shelter : Node3D
     }
     public void EnterWorld()
     {
+        ResetAction();
         camera.Fov=58;
         hero.Root.Rotation=new(0,Mathf.Pi,0);
         foreach(var walker in walkers) walker.Root.Visible=!outside;

@@ -22,28 +22,6 @@ public partial class Shelter
     private Vector3 Eyes=>hero.Root.Position+Vector3.Up*(1.64f-.55f*bend);
     private Vector3 Target=>guard.Root.Position+Vector3.Up*1.36f;
     private bool guardSeen;
-    public bool Aimed
-    {
-        get
-        {
-            if(!outside || !guardSeen) return false;
-            Vector3 line=Target-camera.Position;
-            float t=line.Dot(-camera.Basis.Z);
-            if(t<0 || !ClearSight(camera.Position,Target)) return false;
-            Vector3 offset=camera.Position-camera.Basis.Z*t-Target;
-            return Math.Abs(offset.Y)<.96f && new Vector2(offset.X,offset.Z).Length()<.65f;
-        }
-    }
-    public void Fire(Expedition raid)
-    {
-        if(!raid.Fire()) return;
-        Flash=.085f;
-        if(Aimed)
-        {
-            raid.GuardHealth=Math.Max(0,raid.GuardHealth-1);
-            Hit=.23f;
-        }
-    }
     void UpdateRaid(World w,float dt,bool sprint)
     {
         var raid=w.Raid;
@@ -60,7 +38,14 @@ public partial class Shelter
         guardSeen=raid.GuardHealth>0 && ClearSight(Eyes,Target);
         Danger=guardSeen && Eyes.DistanceTo(Target)<(w.Crouched?5.8f:10.8f);
         int oldHealth=raid.Health;
-        if(dt>0 && raid.Tick(dt,sprint,Danger))w.ReceiveHit((w.Hits*5+raid.Number)%6);
+        if(dt>0 && raid.Tick(dt,sprint,Danger))
+        {
+            var start=Target+Vector3.Down*.24f;
+            var finish=Eyes+Vector3.Down*.27f;
+            var impact=TraceEnd(start,finish);
+            traces[1].Start(start,impact);
+            if(impact.IsEqualApprox(finish))w.ReceiveHit((w.Hits*5+raid.Number)%6);
+        }
         hurt=oldHealth!=raid.Health?.34f:Math.Max(0,hurt-dt);
         Hit=Math.Max(0,Hit-dt);Flash=Math.Max(0,Flash-dt);
         spark.Visible=Flash>0;
@@ -83,7 +68,8 @@ public partial class Shelter
         var focus=new Vector3(hero.Root.Position.X,1.54f-.57f*bend+cameraLift,hero.Root.Position.Z);
         var back=new Vector3(MathF.Sin(yaw)*MathF.Cos(pitch),MathF.Sin(pitch),MathF.Cos(yaw)*MathF.Cos(pitch));
         var right=new Vector3(MathF.Cos(yaw),0,-MathF.Sin(yaw));
-        var goal=focus+back*(distance*.71f)+right*.84f;
+        var view=(-back*12+Vector3.Up*1.17f-right*.8f).Normalized();
+        var goal=focus+back*(distance*.71f)+right*.84f+view*(zoomAim*distance*.34f);
         var previous=focus;
         for(int i=1;i<=90;i++)
         {
@@ -94,6 +80,6 @@ public partial class Shelter
         if(previous.DistanceTo(focus)<.9f) previous=focus+Vector3.Up*.06f;
         hero.Root.Visible=previous.DistanceTo(focus)>.7f;
         camera.Position=previous;
-        camera.LookAt(previous-back*12+Vector3.Up*1.17f-right*.8f);
+        camera.LookAt(previous+view);
     }
 }

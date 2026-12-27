@@ -68,8 +68,13 @@ public partial class Main
     private void RaidAction(Act a)
     {
         var r=world.Raid;
-        if(!r.Active || clock.Paused || details) return;
-        if(a is Act.Fire or Act.Reload && world.Worn(Gear.Holster)==0){note="枪套为空，请先装备手枪。";return;}
+        if(details || weekLeft>0)return;
+        if(a==Act.CancelUse){note=world.Pending==null?"没有进行中的取用":"已中止取用";world.CancelUse();return;}
+        if(a==Act.Heal){note=world.FirstAid();return;}
+        if(!r.Active || clock.Paused || scene.Vaulting)return;
+        if(a==Act.Weapon){scene.Aim(false);note=world.SwitchWeapon();return;}
+        if(a is Act.Fire or Act.Reload or Act.Aim && !world.Armed){note=$"按 {Keys[Act.Weapon]} 拔枪，或从背包装备手枪";return;}
+        if(a==Act.Aim)scene.Aim(true);
         if(a==Act.Fire && settle>0){note="头部受伤，稳住视线再开火。";return;}
         if(a==Act.Fire)
         {
@@ -108,19 +113,29 @@ public partial class Main
             R(673,66,254,45,"641f15ef");
             T(673,97,"巡逻员发现了你",22,"ffdbb2",true,254,HorizontalAlignment.Center);
         }
+        int gap=scene.Aiming?3:8;
         var cross=new Color(scene.Hit>0?"ff673f":scene.Aimed?"ffcb7c":"ffffff");
-        for(int i=0;i<4;i++)
+        for(int i=0;world.Armed && !scene.Vaulting && i<4;i++)
         {
             var axis=Vector2.Right.Rotated(i*Mathf.Pi/2);
-            DrawLine(new Vector2(800,450)+axis*6,new Vector2(800,450)+axis*17,ColorsBlack,5);
-            DrawLine(new Vector2(800,450)+axis*6,new Vector2(800,450)+axis*16,cross,2.5f);
+            DrawLine(new Vector2(800,450)+axis*gap,new Vector2(800,450)+axis*(gap+11),ColorsBlack,5);
+            DrawLine(new Vector2(800,450)+axis*gap,new Vector2(800,450)+axis*(gap+10),cross,2.5f);
         }
-        DrawCircle(new(800,450),2,cross);
+        if(world.Armed && !scene.Vaulting)DrawCircle(new(800,450),2,cross);
+        if(scene.Aiming)
+        {
+            R(1293,672,246,32,"0b171ee5");
+            T(1293,694,"精确瞄准",16,Mint,true,246,HorizontalAlignment.Center);
+        }
         R(1260,706,310,94,"0b171ee5");
-        T(1284,748,world.Worn(Gear.Holster)==0?"未装备":settle>0?"稳枪中…":r.Reload>0?"装填中…":$"{r.Magazine:00}   /   {r.Reserve:00}",32,Gold,true);
-        T(1285,781,$"{Keys[Act.Fire]} 射击    {Keys[Act.Reload]} 装填    {Keys[Act.Consume]} 补给",17,Dim,true,274);
-        if(world.PlayerZ>5.6f && world.PlayerZ<8.9f && Math.Abs(world.PlayerX)<2.6f)
-            T(585,637,$"{Keys[Act.Jump]}    跳过路障",20,TextColor,true,430,HorizontalAlignment.Center);
+        T(1284,748,world.Worn(Gear.Holster)==0?"未装备":!world.Armed?"已收枪":settle>0?"稳枪中…":r.Reload>0?"装填中…":$"{r.Magazine:00}   /   {r.Reserve:00}",32,Gold,true);
+        T(1285,781,$"{Keys[Act.Fire]} 射击    {Keys[Act.Aim]} 瞄准    {Keys[Act.Reload]} 装填",17,Dim,true,274);
+        if(scene.VaultAvailable || scene.Vaulting)
+        {
+            R(651,594,298,50,"0b171ef0");
+            R(651,594,4,50,Mint);
+            T(651,626,scene.Vaulting?"翻越中":$"按住 {Keys[Act.Jump]}    翻越障碍",20,TextColor,true,298,HorizontalAlignment.Center);
+        }
         if(world.PlayerX< -7 && Math.Abs(world.PlayerZ+2)<3)
             T(560,637,$"按住 {Keys[Act.Crouch]}    低姿通过",20,TextColor,true,480,HorizontalAlignment.Center);
     }

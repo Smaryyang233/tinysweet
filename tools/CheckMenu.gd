@@ -55,6 +55,13 @@ func click(x, y):
     Input.parse_input_event(event)
     await process_frame
 
+func mouse(button, down):
+    var event=InputEventMouseButton.new()
+    event.pressed=down
+    event.button_index=button
+    Input.parse_input_event(event)
+    await process_frame
+
 func run():
     root.add_child(load("res://Main.tscn").instantiate())
     for i in 24:
@@ -69,7 +76,7 @@ func run():
     await capture("options")
     await click(271, 557)
     await capture("bindings")
-    await click(433,451)
+    await click(433,401)
     await press(KEY_J)
     await capture("changed")
     await press(KEY_ESCAPE)
@@ -127,6 +134,41 @@ func run():
     if not save.Raid.Active:
         printerr("Expected to reach the factory by walking to the vault")
         failure=true
+    await mouse(MOUSE_BUTTON_RIGHT,true)
+    await create_timer(0.28).timeout
+    await capture("aim")
+    await mouse(MOUSE_BUTTON_LEFT,true)
+    await mouse(MOUSE_BUTTON_LEFT,false)
+    await process_frame
+    await capture("tracer")
+    await mouse(MOUSE_BUTTON_RIGHT,false)
+    await press(KEY_4)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.WeaponDrawn or save.Raid.Magazine!=7:
+        printerr("Weapon shortcut or shot failed")
+        failure=true
+    await press(KEY_4)
+    await press(KEY_F5)
+    await hold(KEY_W,true)
+    await create_timer(1.23).timeout
+    await hold(KEY_W,false)
+    await capture("obstacle")
+    await hold(KEY_J,true)
+    await create_timer(.52).timeout
+    await capture("vault")
+    await hold(KEY_J,false)
+    await create_timer(.53).timeout
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if not save.Grounded or save.PlayerZ>4.25:
+        printerr("Remapped hold did not clear the barrier")
+        failure=true
+    var restore=FileAccess.open("user://saves/world-v1.json",FileAccess.WRITE)
+    restore.store_string(FileAccess.get_file_as_string("user://saves/world-v1.json.bak"))
+    restore.close()
+    await press(KEY_F9)
+    await press(KEY_P)
     await hold(KEY_A,true)
     await create_timer(1.18).timeout
     await hold(KEY_A,false)
@@ -216,6 +258,6 @@ func run():
         printerr("Ground item retrieval failed")
         failure=true
     if not failure:
-        print("PASS rendered window: bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
+        print("PASS rendered window: aim, shot, weapon, vault, bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
     await press(KEY_ESCAPE)
     quit(1 if failure else 0)

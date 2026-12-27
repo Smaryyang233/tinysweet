@@ -8,7 +8,6 @@ public partial class Shelter
     readonly Dictionary<long,Node3D> parcels=new();
     void Equipment(World w)
     {
-        if(gun!=null)gun.Visible=w.Raid.Active && w.Worn(Gear.Holster)!=0;
         rucksack.Visible=w.Worn(Gear.Back)!=0;
         hardHat.Visible=w.Worn(Gear.Head)!=0;
         foreach(var id in parcels.Keys.Where(n=>!w.Places.TryGetValue(n,out var p)||p.Parent!=w.Site).ToArray())

@@ -32,7 +32,7 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
-        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.3.0");
+        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.3.1");
         Engine.MaxFps=60;
         slot=ProjectSettings.GlobalizePath("user://saves/world-v1.json");
         AddChild(scene);
@@ -74,6 +74,7 @@ public partial class Main : Node2D
         {
             if(weekLeft>0) { weekLeft=0; clock.Paused=true; note="已停止快进。"; }
             else clock.Paused=!clock.Paused;
+            if(clock.Paused)scene.ClearHeld();
         }
         else if(index is >=1 and <=3)
         {
@@ -107,10 +108,15 @@ public partial class Main : Node2D
     {
         if(bench!=null || !focused) return;
         if(screen!=Screen.Game) { MenuInput(evt);return; }
+        if(Keys.Find(BindingMap.Released(evt)) is Act ended)
+        {
+            if(ended==Act.Aim)scene.Aim(false);
+            if(ended==Act.Jump)scene.EndJump(world,LookEnabled && !clock.Paused && weekLeft==0);
+        }
         if(FieldInput(evt))return;
         if(LookEnabled && evt is InputEventMouseMotion motion)
         {
-            var movement=motion.ScreenRelative*(sensitivity*.01f);
+            var movement=motion.ScreenRelative*(sensitivity*.01f)*(scene.Aiming?.48f:1f);
             if(invert) movement.Y=-movement.Y;
             scene.Orbit(movement);
             if(world.Raid.Active && movement.LengthSquared()>0)settle=world.Wounds[0]*.007f;
@@ -130,7 +136,7 @@ public partial class Main : Node2D
         {
             if(a==Act.Panel) {ResetGear();details=!details;buttons.Clear();SyncPointer();return;}
             if(!details && a==Act.ResetView) scene.CenterView();
-            if(!details && !clock.Paused && weekLeft==0 && a==Act.Jump) scene.Jump(world);
+            if(!details && !clock.Paused && weekLeft==0 && a==Act.Jump) scene.StartJump(world);
             RaidAction(a);
             int index=a switch { Act.Pause=>0,Act.Normal=>1,Act.Fast=>2,Act.Faster=>3,Act.Week=>4,Act.Save=>5,Act.Load=>6,Act.Use=>7,_=>-1 };
             if(index>=0) ActionAt(index);
@@ -228,7 +234,7 @@ public partial class Main : Node2D
         R(30,27,5,82,Mint);
         T(55,65,world.Raid.Active?"旧工厂":"第七避难所",27,TextColor,true);
         T(55,93,(world.Raid.Active?"04  /  ":"B2  /  ")+scene.Location,18,Mint,true);
-        T(254,65,"v0.3.0",18,Dim);
+        T(254,65,"v0.3.1",18,Dim);
         R(1257,27,313,82,"0b171eea");
         T(1280,64,$"第 {world.Day:00} 天",21,TextColor,true);
         T(1280,91,status,18,Mint,true);
@@ -247,6 +253,10 @@ public partial class Main : Node2D
         T(48,top+54,"耐力",17,Dim);
         R(104,top+43,216,8,"37484c");R(104,top+43,2.16f*world.Breath,8,Mint);
         if(world.Pending is Access use) T(485,700,$"取用 {world.Label(use.Item)}   {use.Seconds:0.0} 秒",22,Gold,true,630,HorizontalAlignment.Center);
+        int meds=world.Places.Keys.Count(n=>world.Items[n].Kind==Goods.Bandage && world.Carried(n));
+        R(30,706,358,94,"0b171ee5");
+        T(49,743,$"{Keys[Act.Heal]}  包扎 ×{meds}      {Keys[Act.CancelUse]}  中止取用",18,world.Injured?Gold:Dim,true,320);
+        T(49,780,world.Raid.Active?$"{Keys[Act.Weapon]}  {(world.Armed?"收枪":"拔枪")}          {Keys[Act.Consume]}  快速补给":$"{Keys[Act.Panel]}  查看装备与伤病",18,Mint,true,320);
         string prompt=Interaction();
         if(noticeTime>0 || prompt!="")
         {
@@ -259,7 +269,7 @@ public partial class Main : Node2D
         }
         R(0,820,1600,80,"09161ded");
         string k(Act act)=>Keys[act];
-        T(32,853,$"{k(Act.Forward)} {k(Act.Left)} {k(Act.Back)} {k(Act.Right)}   移动     {k(Act.Run)}   快跑     {k(Act.Jump)}   跳跃     {k(Act.Crouch)}   下蹲     {k(Act.ResetView)}   视角复位",18,TextColor,true,817);
+        T(32,853,$"{k(Act.Forward)} {k(Act.Left)} {k(Act.Back)} {k(Act.Right)}   移动     {k(Act.Run)}   快跑     {k(Act.Jump)}   跳跃 / 翻越     {k(Act.Crouch)}   下蹲     {k(Act.ResetView)}   视角复位",18,TextColor,true,817);
         T(32,879,$"{k(Act.Normal)} / {k(Act.Fast)} / {k(Act.Faster)}   时间倍率     {k(Act.Use)}   交互     {k(Act.Panel)}   装备与伤病     Esc   菜单",17,Dim,false,817);
         string time=fast?"中止":clock.Paused?"继续":"暂停";
         void Hint(int x,int w,Act act,string label,int action)

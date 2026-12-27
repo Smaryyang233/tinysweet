@@ -5,7 +5,7 @@ namespace TinySweet
     public enum Act
     {
         Forward,Back,Left,Right,Run,Jump,Crouch,Use,Fire,Reload,
-        Panel,ResetView,Pause,Normal,Fast,Faster,Week,Save,Load,Consume
+        Panel,ResetView,Pause,Normal,Fast,Faster,Week,Save,Load,Consume,Aim,Weapon,Heal,CancelUse
     }
 
     // Positive codes are physical keyboard positions. Negative codes are mouse buttons.
@@ -15,15 +15,21 @@ namespace TinySweet
         static readonly long[] defaults=[
             (long)Key.W,(long)Key.S,(long)Key.A,(long)Key.D,(long)Key.Shift,(long)Key.Space,(long)Key.Ctrl,
             (long)Key.E,-1,(long)Key.R,(long)Key.Tab,(long)Key.V,(long)Key.P,(long)Key.Key1,(long)Key.Key2,
-            (long)Key.Key3,(long)Key.F7,(long)Key.F5,(long)Key.F9,(long)Key.Q];
-        public static readonly string[] Names=["前进","后退","向左","向右","快跑（按住）","跳跃","下蹲（按住）","交互 / 拾取","射击","装填",
-            "装备与伤病","视角复位","暂停 / 中止快进","正常时间","十倍时间","六十倍时间","推进七天","保存进度","读取进度","使用补给"];
+            (long)Key.Key3,(long)Key.F7,(long)Key.F5,(long)Key.F9,(long)Key.Q,-2,(long)Key.Key4,(long)Key.Key5,(long)Key.Key6];
+        public static readonly string[] Names=["前进","后退","向左","向右","快跑（按住）","跳跃 / 按住翻越","下蹲（按住）","交互 / 拾取","射击","装填",
+            "装备与伤病","视角复位","暂停 / 中止快进","正常时间","十倍时间","六十倍时间","推进七天","保存进度","读取进度","使用补给","瞄准（按住）","拔枪 / 收枪","快速包扎","中止取用"];
         long[] codes=(long[])defaults.Clone();
         public void Reset()=>codes=(long[])defaults.Clone();
         public static long Code(InputEvent evt)=>evt switch
         {
             InputEventKey {Pressed:true,Echo:false} k=>(long)(k.PhysicalKeycode==Key.None?k.Keycode:k.PhysicalKeycode),
             InputEventMouseButton {Pressed:true} m when (int)m.ButtonIndex is 1 or 2 or 3 or 8 or 9 =>-(long)m.ButtonIndex,
+            _=>0
+        };
+        public static long Released(InputEvent evt)=>evt switch
+        {
+            InputEventKey {Pressed:false,Echo:false} k=>(long)(k.PhysicalKeycode==Key.None?k.Keycode:k.PhysicalKeycode),
+            InputEventMouseButton {Pressed:false} m=>-(long)m.ButtonIndex,
             _=>0
         };
         public static bool Allowed(long key)=>key is -1 or -2 or -3 or -8 or -9 ||
@@ -57,7 +63,18 @@ namespace TinySweet
             var cfg=new ConfigFile();
             if(cfg.Load(path)!=Error.Ok) return;
             long[] next=Enum.GetValues<Act>().Select(a=>cfg.GetValue("keys",a.ToString(),defaults[(int)a]).AsInt64()).ToArray();
-            if(next.All(Allowed) && next.Distinct().Count()==next.Length) codes=next;
+            // Keep existing custom bindings even if an old action occupies a new default.
+            var occupied=new HashSet<long>();
+            for(int i=0;i<next.Length;i++)
+            {
+                if(!cfg.HasSectionKey("keys",((Act)i).ToString())){next[i]=0;continue;}
+                if(!Allowed(next[i]) || !occupied.Add(next[i]))return;
+            }
+            for(int i=0;i<next.Length;i++)
+                if(next[i]==0 && occupied.Add(defaults[i]))next[i]=defaults[i];
+            for(int i=0;i<next.Length;i++)
+                if(next[i]==0)next[i]=Enumerable.Range((int)Key.A,26).Select(n=>(long)n).First(occupied.Add);
+            codes=next;
         }
     }
 }
@@ -68,8 +85,10 @@ public partial class Main
     private int keyRow;
     private bool recording;
 
-    private Rect2 BindBox(int i)=>i<20 ? new(189+620*(i/10),179+50*(i%10),600,44)
-                                     : new(189+620*(i-20),707,600,55);
+    private static int ActionCount=>TinySweet.BindingMap.Names.Length;
+    private static int Rows=>ActionCount/2;
+    private static Rect2 BindBox(int i)=>i<ActionCount ? new(189+620*(i/Rows),164+44*(i%Rows),600,39)
+                                     : new(189+620*(i-ActionCount),707,600,55);
 
     private void BindInput(InputEvent evt)
     {
@@ -95,7 +114,7 @@ public partial class Main
         }
         if(evt is InputEventMouse m)
         {
-            for(int i=0;i<22;i++) if(BindBox(i).HasPoint(m.Position))
+            for(int i=0;i<ActionCount+2;i++) if(BindBox(i).HasPoint(m.Position))
             {
                 if(evt is InputEventMouseMotion) keyRow=i;
                 if(evt is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left}){keyRow=i; SelectBinding();}
@@ -105,9 +124,9 @@ public partial class Main
         if(evt is InputEventKey {Pressed:true,Echo:false} k)
         {
             keyRow=k.Keycode switch {
-                Key.Up=>keyRow>=20?9+10*(keyRow-20):keyRow%10==0?20+keyRow/10:keyRow-1,
-                Key.Down=>keyRow>=20?10*(keyRow-20):keyRow%10==9?20+keyRow/10:keyRow+1,
-                Key.Left or Key.Right=>keyRow>=20?41-keyRow:(keyRow+10)%20,
+                Key.Up=>keyRow>=ActionCount?(keyRow-ActionCount+1)*Rows-1:keyRow%Rows==0?ActionCount+keyRow/Rows:keyRow-1,
+                Key.Down=>keyRow>=ActionCount?Rows*(keyRow-ActionCount):keyRow%Rows==Rows-1?ActionCount+keyRow/Rows:keyRow+1,
+                Key.Left or Key.Right=>keyRow>=ActionCount?2*ActionCount+1-keyRow:(keyRow+Rows)%ActionCount,
                 _=>keyRow };
             if(k.Keycode is Key.Enter or Key.KpEnter) SelectBinding();
         }
@@ -115,8 +134,8 @@ public partial class Main
     private void SelectBinding()
     {
         menuMessage="";
-        if(keyRow==21) {screen=Screen.Options;return;}
-        if(keyRow==20)
+        if(keyRow==ActionCount+1) {screen=Screen.Options;return;}
+        if(keyRow==ActionCount)
         {
             Keys.Reset();
             menuMessage=testing || Keys.Save()?"已恢复默认键位":"恢复成功，但无法写入本地设置。";
@@ -129,18 +148,18 @@ public partial class Main
         R(0,0,1600,900,"08151beF");
         T(188,102,"键位设置",43,TextColor,true);
         T(191,145,"选择动作后按下新键，也可以绑定鼠标按键。",20,Dim);
-        for(int i=0;i<22;i++)
+        for(int i=0;i<ActionCount+2;i++)
         {
             var box=BindBox(i);
             var x=box.Position.X;var y=box.Position.Y;
             bool active=i==keyRow;
             string c=active?"0a2425":TextColor;
-            R(x,y,box.Size.X,box.Size.Y,active?(recording?Gold:Mint):i>=20?"30515a":"192d36");
-            if(i>=20) T(x,y+36,i==20?"恢复默认":"返回设置",22,c,true,600,HorizontalAlignment.Center);
+            R(x,y,box.Size.X,box.Size.Y,active?(recording?Gold:Mint):i>=ActionCount?"30515a":"192d36");
+            if(i>=ActionCount) T(x,y+36,i==ActionCount?"恢复默认":"返回设置",22,c,true,600,HorizontalAlignment.Center);
             else
             {
-                T(x+23,y+30,TinySweet.BindingMap.Names[i],20,c,true);
-                T(x+260,y+30,active && recording?"等待按键…":Keys[(TinySweet.Act)i],20,active?c:Mint,true,312,HorizontalAlignment.Right);
+                T(x+23,y+27,TinySweet.BindingMap.Names[i],20,c,true);
+                T(x+260,y+27,active && recording?"等待按键…":Keys[(TinySweet.Act)i],20,active?c:Mint,true,312,HorizontalAlignment.Right);
             }
         }
         T(191,812,menuMessage!=""?menuMessage:recording?"按 Esc 取消修改":"方向键选择     Enter 修改     Esc 返回",21,Gold);
