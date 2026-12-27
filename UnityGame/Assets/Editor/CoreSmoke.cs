@@ -5,6 +5,8 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
 using GLTFast;
 using TinySweet.Sim;
 using UnityEditor;
@@ -20,9 +22,31 @@ namespace TinySweet.UnityGame.Editor
     [InitializeOnLoad]
     public static class CoreSmoke
     {
+        private enum PlayPhase
+        {
+            WaitInitialStream,
+            WaitGltfLoad,
+            VerifyGltfPersistence,
+            WaitStreamerUnload,
+            WaitStreamerReload
+        }
+
         private const string RunningKey = "TinySweet.CoreSmoke.Running";
         private const string LogErrorKey = "TinySweet.CoreSmoke.Errors";
-        private static int _playFrames;
+
+        private static PlayPhase _phase;
+        private static int _phaseFrames;
+        private static int _persistFrames;
+        private static ModelSlot _gltfTestSlot;
+        private static Task<bool> _gltfLoadTask;
+        private static string _gltfTempDir;
+        private static MeshFilter _loadedGltfMeshFilter;
+        private static ThirdPersonController _controller;
+        private static SocietyRuntime _runtime;
+        private static SettlementStreamer _streamer;
+        private static Vector3 _walkStartPos;
+        private static Vector3 _walkedPos;
+        private static Vector3 _ranPos;
 
         private static readonly string[] ExpectedNeighbors =
         {
@@ -83,25 +107,28 @@ namespace TinySweet.UnityGame.Editor
                 // 1. Verify Core.dll location under Assets/Plugins/TinySweetCore/, SHA-256, and zero stale root plugin DLLs
                 VerifyCorePluginsAndGltfFast();
 
-                // 2. Verify active URP pipeline asset & SSAO on PC_Renderer
+                // 2. Verify B2 ModelSlotTool path prefix and persistent asset guards
+                VerifyModelSlotToolGuards();
+
+                // 3. Verify active URP pipeline asset & SSAO on PC_Renderer
                 VerifyUrpAndSsao("EditMode");
 
-                // 3. Verify EditorBuildSettings scene order (index 0 = WorldMap_Master, index 1 = Settlement_00_Shelter07)
+                // 4. Verify EditorBuildSettings scene order (index 0 = WorldMap_Master, index 1 = Settlement_00_Shelter07)
                 VerifyBuildSettings();
 
-                // 4. Open WorldMap_Master.unity and verify visual profile, fog, camera, controller, animator, and zero errors
+                // 5. Open WorldMap_Master.unity and verify visual profile, fog, camera, controller, animator, and zero errors
                 Scene masterScene = EditorSceneManager.OpenScene(WorldMapCatalog.MasterScenePath, OpenSceneMode.Single);
                 VerifyMasterSceneIntegrity(masterScene);
 
-                // 5. Inspect Settlement_00_Shelter07.unity additively in EditMode, then close it so PlayMode tests fresh streaming
+                // 6. Inspect Settlement_00_Shelter07.unity additively in EditMode, then close it so PlayMode tests fresh streaming
                 Scene shelterScene = EditorSceneManager.OpenScene(WorldMapCatalog.Shelter07ScenePath, OpenSceneMode.Additive);
                 VerifyShelter07Integrity(shelterScene, "EditMode");
                 EditorSceneManager.CloseScene(shelterScene, true);
 
-                // 6. Verify Edit Mode Core world creation, 12 settlements, population=1000, Id 1..6, advance & save/load in project Temp/
+                // 7. Verify Edit Mode Core world creation, 12 settlements, population=1000, Id 1..6, advance & save/load in project Temp/
                 VerifyCoreWorld(World.Create(7301), "EditMode");
 
-                // 7. Enter Play Mode to verify additive streaming, locomotion/crouch/animator, visuals, HUD cleanup, and Core round-trip
+                // 8. Enter Play Mode to verify additive streaming, B1 GLB retention, B3 AttachCharacterModel, unload/reload, and Core round-trip
                 EditorApplication.EnterPlaymode();
             }
             catch (Exception error)
@@ -119,152 +146,415 @@ namespace TinySweet.UnityGame.Editor
 
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
-                _playFrames = 0;
-                EditorApplication.update += WaitAndVerifyPlayMode;
+                _phase = PlayPhase.WaitInitialStream;
+                _phaseFrames = 0;
+                _persistFrames = 0;
+                _gltfTestSlot = null;
+                _gltfLoadTask = null;
+                _gltfTempDir = null;
+                _loadedGltfMeshFilter = null;
+                EditorApplication.update += StepPlayModeVerification;
             }
         }
 
-        private static void WaitAndVerifyPlayMode()
+        private static void StepPlayModeVerification()
         {
-            _playFrames++;
+            try
+            {
+                _phaseFrames++;
 
-            var streamer = SettlementStreamer.Current != null
+                switch (_phase)
+                {
+                    case PlayPhase.WaitInitialStream:
+                        RunInitialStreamPhase();
+                        break;
+                    case PlayPhase.WaitGltfLoad:
+                        RunWaitGltfLoadPhase();
+                        break;
+                    case PlayPhase.VerifyGltfPersistence:
+                        RunVerifyGltfPersistencePhase();
+                        break;
+                    case PlayPhase.WaitStreamerUnload:
+                        RunWaitStreamerUnloadPhase();
+                        break;
+                    case PlayPhase.WaitStreamerReload:
+                        RunWaitStreamerReloadPhase();
+                        break;
+                }
+            }
+            catch (Exception error)
+            {
+                CleanupGltfTempDir();
+                Fail(error);
+            }
+        }
+
+        private static void RunInitialStreamPhase()
+        {
+            _streamer = SettlementStreamer.Current != null
                 ? SettlementStreamer.Current
                 : UnityEngine.Object.FindFirstObjectByType<SettlementStreamer>();
 
-            // Wait a few frames for additive streaming of Settlement_00_Shelter07 to complete
-            if (_playFrames < 4 || (streamer != null && (!streamer.IsSettlementLoaded(0) || streamer.IsBusy)))
+            if (_phaseFrames < 4 || (_streamer != null && (!_streamer.IsSettlementLoaded(0) || _streamer.IsBusy)))
             {
-                if (_playFrames > 180)
+                if (_phaseFrames > 180)
                 {
-                    EditorApplication.update -= WaitAndVerifyPlayMode;
-                    Fail(new TimeoutException("Timed out waiting for SettlementStreamer to additively load Settlement_00_Shelter07."));
+                    throw new TimeoutException("Timed out waiting for SettlementStreamer to additively load Settlement_00_Shelter07.");
                 }
                 return;
             }
 
-            EditorApplication.update -= WaitAndVerifyPlayMode;
+            Check(Application.isPlaying && EditorApplication.isPlaying, "Expected Play Mode");
+            VerifyUrpAndSsao("PlayMode");
+            VerifyWastelandAtmosphere("PlayMode");
 
+            Check(_streamer != null, "Missing SettlementStreamer in Play Mode");
+            Check(_streamer.IsSettlementLoaded(0), "Expected Settlement 00 (第七避难所) to be additively loaded");
+            Scene shelterScene = _streamer.GetLoadedScene(0);
+            Check(shelterScene.IsValid() && shelterScene.isLoaded, "Loaded Shelter 07 scene handle invalid");
+            Check(SceneManager.sceneCount >= 2, $"Expected >= 2 loaded scenes (Master + Shelter07), got {SceneManager.sceneCount}");
+
+            VerifyShelter07Integrity(shelterScene, "PlayMode");
+
+            _runtime = SocietyRuntime.Current;
+            Check(_runtime != null && _runtime.World != null, "SocietyRuntime.Current not initialized in Play Mode");
+            Check(_runtime.Summaries != null && _runtime.Summaries.Length == 12, "Expected 12 settlement summaries");
+            Check(_runtime.Markers != null && _runtime.Markers.Length == 12, "Expected 12 settlement markers");
+
+            _controller = UnityEngine.Object.FindFirstObjectByType<ThirdPersonController>();
+            var cam = UnityEngine.Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var hud = UnityEngine.Object.FindFirstObjectByType<SettlementOverviewHud>();
+            Check(_controller != null && _controller.GetComponent<CharacterController>() != null, "Missing ThirdPersonController/CharacterController");
+            Check(_controller.CharacterModelMount != null, "Missing ThirdPersonController.CharacterModelMount");
+            Check(_controller.BoundAnimator != null && _controller.BoundAnimator.runtimeAnimatorController != null,
+                "Missing Animator or RuntimeAnimatorController on Player");
+            Check(cam != null && cam.Target == _controller.transform, "ThirdPersonCamera not targeting Player");
+            Check(hud != null, "Missing SettlementOverviewHud");
+
+            // Verify Humanoid Animator + walk / run / crouch state transitions in Play Mode
+            var cc = _controller.GetComponent<CharacterController>();
+            var anim = _controller.BoundAnimator;
+            _walkStartPos = _controller.transform.position;
+
+            for (int step = 0; step < 8; step++)
+            {
+                _controller.ApplyMovement(Vector2.up, sprint: false, crouch: false, deltaTime: 0.1f);
+            }
+            _walkedPos = _controller.transform.position;
+            Check(_walkedPos.z > _walkStartPos.z + 1.2f, $"Player walk did not advance cleanly (startZ={_walkStartPos.z:0.00}, walkedZ={_walkedPos.z:0.00})");
+            Check(!_controller.IsSprinting && !_controller.IsCrouching, "Expected walking state (not sprinting/crouching)");
+            Check(anim.GetFloat("Speed") > 1.5f && !anim.GetBool("IsCrouching") && !anim.GetBool("IsSprinting"),
+                $"Unexpected walk Animator params (Speed={anim.GetFloat("Speed"):0.00})");
+
+            for (int step = 0; step < 8; step++)
+            {
+                _controller.ApplyMovement(Vector2.up, sprint: true, crouch: false, deltaTime: 0.1f);
+            }
+            _ranPos = _controller.transform.position;
+            Check(_ranPos.z > _walkedPos.z + 3.0f, $"Player sprint did not advance (walkedZ={_walkedPos.z:0.00}, ranZ={_ranPos.z:0.00})");
+            Check(_controller.IsSprinting && !_controller.IsCrouching, "Expected sprinting state");
+            Check(anim.GetFloat("Speed") > 4.0f && anim.GetBool("IsSprinting"),
+                $"Unexpected sprint Animator params (Speed={anim.GetFloat("Speed"):0.00}, IsSprinting={anim.GetBool("IsSprinting")})");
+
+            for (int step = 0; step < 6; step++)
+            {
+                _controller.ApplyMovement(Vector2.up, sprint: true, crouch: true, deltaTime: 0.1f);
+            }
+            Check(_controller.IsCrouching && !_controller.IsSprinting, "Expected crouching state with sprint suppressed");
+            Check(Mathf.Abs(cc.height - _controller.CrouchHeight) < 0.05f,
+                $"Expected CharacterController height={_controller.CrouchHeight:0.00} while crouched, got {cc.height:0.00}");
+            Check(anim.GetBool("IsCrouching") && !anim.GetBool("IsSprinting") && anim.GetFloat("Speed") > 0.8f && anim.GetFloat("Speed") < 2.0f,
+                $"Unexpected crouch Animator params (Speed={anim.GetFloat("Speed"):0.00}, IsCrouching={anim.GetBool("IsCrouching")})");
+
+            _controller.ApplyMovement(Vector2.zero, sprint: false, crouch: false, deltaTime: 0.1f);
+            Check(!_controller.IsCrouching && Mathf.Abs(cc.height - _controller.StandingHeight) < 0.05f,
+                $"Expected standing height restored ({_controller.StandingHeight:0.00}), got {cc.height:0.00}");
+
+            // B3 anti-regression check: AttachCharacterModel disables root Animator and resets transform.localScale
+            VerifyAttachCharacterModelBehavior(_controller);
+
+            _runtime.UpdateProximity();
+            Check(_runtime.NearbySettlementIndex == 0, $"Expected nearby settlement 0 in Shelter 07, got {_runtime.NearbySettlementIndex}");
+            Check(_runtime.GetActiveSummary().Name == "第七避难所", "Expected active settlement 第七避难所");
+
+            // Start B1 anti-regression check: write minimal valid embedded .glb into project Temp/TinySweetSmoke and load via ModelSlot
+            _gltfTestSlot = UnityEngine.Object.FindObjectsByType<ModelSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .FirstOrDefault(s => s != null && s.SlotId == "supply_crate");
+            Check(_gltfTestSlot != null, "Could not locate supply_crate ModelSlot for B1 runtime GLB test");
+
+            _gltfTempDir = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "Temp", "TinySweetSmoke"));
+            Directory.CreateDirectory(_gltfTempDir);
+            string glbPath = Path.Combine(_gltfTempDir, "smoke-tri.glb");
+            File.WriteAllBytes(glbPath, BuildMinimalValidTriangleGlb());
+
+            string glbUri = new Uri(glbPath).AbsoluteUri;
+            _gltfLoadTask = _gltfTestSlot.LoadRuntimeGltfAsync(glbUri);
+            _phase = PlayPhase.WaitGltfLoad;
+            _phaseFrames = 0;
+        }
+
+        private static void RunWaitGltfLoadPhase()
+        {
+            if (_gltfLoadTask == null || !_gltfLoadTask.IsCompleted)
+            {
+                if (_phaseFrames > 180)
+                {
+                    throw new TimeoutException("Timed out waiting for ModelSlot.LoadRuntimeGltfAsync in Play Mode.");
+                }
+                return;
+            }
+
+            Check(!_gltfLoadTask.IsFaulted && !_gltfLoadTask.IsCanceled && _gltfLoadTask.Result,
+                $"ModelSlot.LoadRuntimeGltfAsync failed (status={_gltfLoadTask.Status}, fault={_gltfLoadTask.Exception?.Message})");
+            Check(_gltfTestSlot.IsReplaced && _gltfTestSlot.HasOwnedRuntimeGltf,
+                "Expected ModelSlot.IsReplaced and HasOwnedRuntimeGltf == true after LoadRuntimeGltfAsync");
+
+            _loadedGltfMeshFilter = _gltfTestSlot.CustomModelRoot.GetComponentInChildren<MeshFilter>(true);
+            Check(_loadedGltfMeshFilter != null && _loadedGltfMeshFilter.sharedMesh != null && _loadedGltfMeshFilter.sharedMesh.vertexCount == 3,
+                "Loaded GLB missing live MeshFilter/sharedMesh immediately after LoadRuntimeGltfAsync (B1 regression)");
+
+            _persistFrames = 0;
+            _phase = PlayPhase.VerifyGltfPersistence;
+            _phaseFrames = 0;
+        }
+
+        private static void RunVerifyGltfPersistencePhase()
+        {
+            _persistFrames++;
+            if (_persistFrames < 3)
+            {
+                return;
+            }
+
+            // Prove GltfImport was NOT prematurely disposed and mesh survives across subsequent PlayMode frames
+            Check(_loadedGltfMeshFilter != null && _loadedGltfMeshFilter.sharedMesh != null && _loadedGltfMeshFilter.sharedMesh.vertexCount == 3,
+                "Loaded GLB sharedMesh was destroyed on subsequent PlayMode frames (B1 regression)");
+            int vertices = _loadedGltfMeshFilter.sharedMesh.vertexCount;
+
+            _gltfTestSlot.ClearReplacement();
+            Check(!_gltfTestSlot.HasOwnedRuntimeGltf, "Expected ClearReplacement() to dispose and clear _runtimeGltf");
+
+            CleanupGltfTempDir();
+            Check(!Directory.Exists(_gltfTempDir), $"Failed to clean up GLB temp dir {_gltfTempDir}");
+
+            Debug.Log($"TinySweet PASS B1_RuntimeGltfRetention vertexCount={vertices} persistedFrames={_persistFrames} clearedOwnedGltf=True tempCleaned=True");
+
+            // Move player to Settlement 1 (白桦港, >185m from origin) to test proximity & additive unload
+            var marker1 = _runtime.Markers.First(m => m.SettlementIndex == 1);
+            var cc = _controller.GetComponent<CharacterController>();
+            cc.enabled = false;
+            _controller.transform.position = marker1.transform.position + new Vector3(0f, 0.05f, -3.0f);
+            cc.enabled = true;
+            _runtime.UpdateProximity();
+            Check(_runtime.NearbySettlementIndex == 1, $"Expected nearby settlement 1, got {_runtime.NearbySettlementIndex}");
+            Check(_runtime.GetActiveSummary().Name == "白桦港", "Expected active settlement 白桦港");
+
+            _streamer.EvaluateStreaming();
+            _phase = PlayPhase.WaitStreamerUnload;
+            _phaseFrames = 0;
+        }
+
+        private static void RunWaitStreamerUnloadPhase()
+        {
+            if (_streamer.IsBusy || _streamer.IsSettlementLoaded(0) || SceneManager.sceneCount != 1)
+            {
+                if (_phaseFrames > 180)
+                {
+                    throw new TimeoutException(
+                        $"Timed out waiting for SettlementStreamer unload (busy={_streamer.IsBusy}, loaded0={_streamer.IsSettlementLoaded(0)}, sceneCount={SceneManager.sceneCount}).");
+                }
+                return;
+            }
+
+            Check(!_streamer.IsSettlementLoaded(0) && SceneManager.sceneCount == 1,
+                "Expected Settlement 00 unloaded and SceneManager.sceneCount == 1");
+
+            // Teleport player back to origin (0, 0.05, 0) and verify additive reload completes cleanly
+            var cc = _controller.GetComponent<CharacterController>();
+            cc.enabled = false;
+            _controller.transform.position = new Vector3(0f, 0.05f, 0f);
+            cc.enabled = true;
+            _runtime.UpdateProximity();
+            _streamer.EvaluateStreaming();
+
+            _phase = PlayPhase.WaitStreamerReload;
+            _phaseFrames = 0;
+        }
+
+        private static void RunWaitStreamerReloadPhase()
+        {
+            if (_streamer.IsBusy || !_streamer.IsSettlementLoaded(0) || SceneManager.sceneCount < 2)
+            {
+                if (_phaseFrames > 180)
+                {
+                    throw new TimeoutException(
+                        $"Timed out waiting for SettlementStreamer reload (busy={_streamer.IsBusy}, loaded0={_streamer.IsSettlementLoaded(0)}, sceneCount={SceneManager.sceneCount}).");
+                }
+                return;
+            }
+
+            EditorApplication.update -= StepPlayModeVerification;
+
+            Check(_streamer.IsSettlementLoaded(0) && SceneManager.sceneCount >= 2,
+                "Expected Settlement 00 reloaded cleanly");
+            Debug.Log($"TinySweet PASS StreamerUnloadReloadCycle unloadedScenes=1 reloadedScenes={SceneManager.sceneCount} isLoaded0={_streamer.IsSettlementLoaded(0)}");
+
+            // Verify SettlementOverviewHud OnDestroy cleanup safety using a transient HUD host
+            var transientHudGo = new GameObject("TransientHudCleanupTest");
+            var transientHud = transientHudGo.AddComponent<SettlementOverviewHud>();
+            transientHud.Configure(_runtime, _controller);
+            UnityEngine.Object.DestroyImmediate(transientHudGo);
+            Check(transientHud == null, "Transient SettlementOverviewHud did not destroy cleanly");
+
+            Debug.Log($"TinySweet PASS PlayModeScene streamedScenes={SceneManager.sceneCount} " +
+                      $"loadedSettlements={_streamer.GetLoadedSummaryText()} " +
+                      $"walk={_walkStartPos.z:0.00}->{_walkedPos.z:0.00}->run={_ranPos.z:0.00} " +
+                      $"crouchHeight={_controller.CrouchHeight:0.00} standHeight={_controller.StandingHeight:0.00} " +
+                      $"marker0=第七避难所 marker1=白桦港 activeInputHandler={GetActiveInputHandler()}");
+
+            // Verify Core world + advance + save/load round-trip in Play Mode using project Temp/
+            VerifyCoreWorld(_runtime.World, "PlayMode");
+
+            string loggedErrors = SessionState.GetString(LogErrorKey, string.Empty);
+            Check(string.IsNullOrWhiteSpace(loggedErrors), $"Unexpected runtime error logs:{loggedErrors}");
+
+            SessionState.EraseBool(RunningKey);
+            SessionState.EraseString(LogErrorKey);
+            Debug.Log("TinySweet PASS ALL_CHECKS_COMPLETE");
+            EditorApplication.Exit(0);
+        }
+
+        private static void VerifyModelSlotToolGuards()
+        {
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string siblingBypassPath = Path.Combine(projectRoot, "AssetsBackup", "x.glb");
+            string validAssetPath = Path.Combine(Application.dataPath, "Models", "Shelter07", "gate_07.glb");
+
+            Check(!ModelSlotTool.IsUnderAssetsFolder(siblingBypassPath, Application.dataPath),
+                $"B2 regression: sibling directory '{siblingBypassPath}' bypassed Assets/ prefix check");
+            Check(!ModelSlotTool.IsUnderAssetsFolder(Application.dataPath, Application.dataPath),
+                "B2 regression: bare Assets root should not be accepted as a file asset");
+            Check(ModelSlotTool.TryConvertFullPathToAssetPath(validAssetPath, Application.dataPath, out string relPath) &&
+                  relPath == "Assets/Models/Shelter07/gate_07.glb",
+                $"B2 regression: valid Assets path failed conversion (got '{relPath}')");
+
+            var tempSceneObj = new GameObject("TempSceneObjectGuardProbe");
             try
             {
-                Check(Application.isPlaying && EditorApplication.isPlaying, "Expected Play Mode");
-                VerifyUrpAndSsao("PlayMode");
-                VerifyWastelandAtmosphere("PlayMode");
-
-                Check(streamer != null, "Missing SettlementStreamer in Play Mode");
-                Check(streamer.IsSettlementLoaded(0), "Expected Settlement 00 (第七避难所) to be additively loaded");
-                Scene shelterScene = streamer.GetLoadedScene(0);
-                Check(shelterScene.IsValid() && shelterScene.isLoaded, "Loaded Shelter 07 scene handle invalid");
-                Check(SceneManager.sceneCount >= 2, $"Expected >= 2 loaded scenes (Master + Shelter07), got {SceneManager.sceneCount}");
-
-                // Verify streamed Shelter 07 slots and integrity in Play Mode
-                VerifyShelter07Integrity(shelterScene, "PlayMode");
-
-                var runtime = SocietyRuntime.Current;
-                Check(runtime != null && runtime.World != null, "SocietyRuntime.Current not initialized in Play Mode");
-                Check(runtime.Summaries != null && runtime.Summaries.Length == 12, "Expected 12 settlement summaries");
-                Check(runtime.Markers != null && runtime.Markers.Length == 12, "Expected 12 settlement markers");
-
-                var controller = UnityEngine.Object.FindFirstObjectByType<ThirdPersonController>();
-                var cam = UnityEngine.Object.FindFirstObjectByType<ThirdPersonCamera>();
-                var hud = UnityEngine.Object.FindFirstObjectByType<SettlementOverviewHud>();
-                Check(controller != null && controller.GetComponent<CharacterController>() != null, "Missing ThirdPersonController/CharacterController");
-                Check(controller.CharacterModelMount != null, "Missing ThirdPersonController.CharacterModelMount");
-                Check(controller.BoundAnimator != null && controller.BoundAnimator.runtimeAnimatorController != null,
-                    "Missing Animator or RuntimeAnimatorController on Player");
-                Check(cam != null && cam.Target == controller.transform, "ThirdPersonCamera not targeting Player");
-                Check(hud != null, "Missing SettlementOverviewHud");
-
-                // Verify Humanoid Animator + walk / run / crouch state transitions in Play Mode
-                var cc = controller.GetComponent<CharacterController>();
-                var anim = controller.BoundAnimator;
-                Vector3 startPos = controller.transform.position;
-
-                // Walk forward along Shelter 07 central hall
-                for (int step = 0; step < 8; step++)
-                {
-                    controller.ApplyMovement(Vector2.up, sprint: false, crouch: false, deltaTime: 0.1f);
-                }
-                Vector3 walkedPos = controller.transform.position;
-                Check(walkedPos.z > startPos.z + 1.2f, $"Player walk did not advance cleanly (startZ={startPos.z:0.00}, walkedZ={walkedPos.z:0.00})");
-                Check(!controller.IsSprinting && !controller.IsCrouching, "Expected walking state (not sprinting/crouching)");
-                Check(anim.GetFloat("Speed") > 1.5f && !anim.GetBool("IsCrouching") && !anim.GetBool("IsSprinting"),
-                    $"Unexpected walk Animator params (Speed={anim.GetFloat("Speed"):0.00})");
-
-                // Sprint forward
-                for (int step = 0; step < 8; step++)
-                {
-                    controller.ApplyMovement(Vector2.up, sprint: true, crouch: false, deltaTime: 0.1f);
-                }
-                Vector3 ranPos = controller.transform.position;
-                Check(ranPos.z > walkedPos.z + 3.0f, $"Player sprint did not advance (walkedZ={walkedPos.z:0.00}, ranZ={ranPos.z:0.00})");
-                Check(controller.IsSprinting && !controller.IsCrouching, "Expected sprinting state");
-                Check(anim.GetFloat("Speed") > 4.0f && anim.GetBool("IsSprinting"),
-                    $"Unexpected sprint Animator params (Speed={anim.GetFloat("Speed"):0.00}, IsSprinting={anim.GetBool("IsSprinting")})");
-
-                // Crouch walk
-                for (int step = 0; step < 6; step++)
-                {
-                    controller.ApplyMovement(Vector2.up, sprint: true, crouch: true, deltaTime: 0.1f);
-                }
-                Check(controller.IsCrouching && !controller.IsSprinting, "Expected crouching state with sprint suppressed");
-                Check(Mathf.Abs(cc.height - controller.CrouchHeight) < 0.05f,
-                    $"Expected CharacterController height={controller.CrouchHeight:0.00} while crouched, got {cc.height:0.00}");
-                Check(anim.GetBool("IsCrouching") && !anim.GetBool("IsSprinting") && anim.GetFloat("Speed") > 0.8f && anim.GetFloat("Speed") < 2.0f,
-                    $"Unexpected crouch Animator params (Speed={anim.GetFloat("Speed"):0.00}, IsCrouching={anim.GetBool("IsCrouching")})");
-
-                // Stand back up
-                controller.ApplyMovement(Vector2.zero, sprint: false, crouch: false, deltaTime: 0.1f);
-                Check(!controller.IsCrouching && Mathf.Abs(cc.height - controller.StandingHeight) < 0.05f,
-                    $"Expected standing height restored ({controller.StandingHeight:0.00}), got {cc.height:0.00}");
-
-                // Verify proximity near Shelter 07 and near Settlement 1 (白桦港)
-                runtime.UpdateProximity();
-                Check(runtime.NearbySettlementIndex == 0, $"Expected nearby settlement 0 in Shelter 07, got {runtime.NearbySettlementIndex}");
-                Check(runtime.GetActiveSummary().Name == "第七避难所", "Expected active settlement 第七避难所");
-
-                var marker1 = runtime.Markers.First(m => m.SettlementIndex == 1);
-                cc.enabled = false;
-                controller.transform.position = marker1.transform.position + new Vector3(0f, 0.05f, -3.0f);
-                cc.enabled = true;
-                runtime.UpdateProximity();
-                streamer.EvaluateStreaming(true);
-                Check(runtime.NearbySettlementIndex == 1, $"Expected nearby settlement 1, got {runtime.NearbySettlementIndex}");
-                Check(runtime.GetActiveSummary().Name == "白桦港", "Expected active settlement 白桦港");
-
-                // Verify SettlementOverviewHud OnDestroy cleanup safety using a transient HUD host
-                var transientHudGo = new GameObject("TransientHudCleanupTest");
-                var transientHud = transientHudGo.AddComponent<SettlementOverviewHud>();
-                transientHud.Configure(runtime, controller);
-                UnityEngine.Object.DestroyImmediate(transientHudGo);
-                Check(transientHud == null, "Transient SettlementOverviewHud did not destroy cleanly");
-
-                Debug.Log($"TinySweet PASS PlayModeScene streamedScenes={SceneManager.sceneCount} " +
-                          $"loadedSettlements={streamer.GetLoadedSummaryText()} " +
-                          $"walk={startPos.z:0.00}->{walkedPos.z:0.00}->run={ranPos.z:0.00} " +
-                          $"crouchHeight={controller.CrouchHeight:0.00} standHeight={controller.StandingHeight:0.00} " +
-                          $"marker0=第七避难所 marker1={runtime.GetActiveSummary().Name} activeInputHandler={GetActiveInputHandler()}");
-
-                // Verify Core world + advance + save/load round-trip in Play Mode using project Temp/
-                VerifyCoreWorld(runtime.World, "PlayMode");
-
-                string loggedErrors = SessionState.GetString(LogErrorKey, string.Empty);
-                Check(string.IsNullOrWhiteSpace(loggedErrors), $"Unexpected runtime error logs:{loggedErrors}");
-
-                SessionState.EraseBool(RunningKey);
-                SessionState.EraseString(LogErrorKey);
-                Debug.Log("TinySweet PASS ALL_CHECKS_COMPLETE");
-                EditorApplication.Exit(0);
+                Check(!ModelSlotTool.IsPersistentModelAsset(tempSceneObj),
+                    "B2 regression: scene GameObject should be rejected by IsPersistentModelAsset");
             }
-            catch (Exception error)
+            finally
             {
-                Fail(error);
+                UnityEngine.Object.DestroyImmediate(tempSceneObj);
+            }
+
+            Debug.Log("TinySweet PASS B2_ModelSlotToolGuards assetsBackupRejected=True validAssetAccepted=True sceneObjRejected=True");
+        }
+
+        private static void VerifyAttachCharacterModelBehavior(ThirdPersonController controller)
+        {
+            Animator rootAnim = controller.GetComponent<Animator>();
+            Check(rootAnim != null && rootAnim.enabled, "Expected enabled root Animator on Player before AttachCharacterModel");
+
+            controller.transform.localScale = new Vector3(1f, 1.02f, 1f);
+            var mockChar = new GameObject("SmokeAttachedCharacter");
+            var childAnim = mockChar.AddComponent<Animator>();
+
+            bool attached = controller.AttachCharacterModel(mockChar);
+            Check(attached, "AttachCharacterModel returned false");
+            Check(!rootAnim.enabled, "B3 regression: root Animator remained enabled after AttachCharacterModel");
+            Check(controller.transform.localScale == Vector3.one,
+                $"B3 regression: Player localScale was not reset to Vector3.one (got {controller.transform.localScale})");
+            Check(controller.BoundAnimator == childAnim, "Expected BoundAnimator to point to attached child Animator");
+            Check(childAnim.runtimeAnimatorController == controller.DefaultAnimatorController,
+                "Expected attached child Animator to receive DefaultAnimatorController");
+            Check(controller.FallbackVisualRoot == null || !controller.FallbackVisualRoot.gameObject.activeSelf,
+                "Expected FallbackVisualRoot to be hidden after AttachCharacterModel");
+
+            controller.DetachCharacterModel();
+            Check(rootAnim.enabled && controller.BoundAnimator == rootAnim,
+                "Expected DetachCharacterModel to re-enable and rebind root Animator");
+            Check(controller.FallbackVisualRoot == null || controller.FallbackVisualRoot.gameObject.activeSelf,
+                "Expected DetachCharacterModel to restore FallbackVisualRoot");
+
+            Debug.Log("TinySweet PASS B3_AttachCharacterModel rootAnimatorDisabled=True scaleReset=True childAnimatorBound=True detachRestored=True");
+        }
+
+        /// <summary>
+        /// Builds a spec-compliant minimal glTF 2.0 binary (.glb) containing a single 3-vertex triangle mesh.
+        /// </summary>
+        private static byte[] BuildMinimalValidTriangleGlb()
+        {
+            // 3 float3 vertices (36 bytes) + 3 ushort indices (6 bytes) + 2 padding bytes = 44 bytes (4-byte aligned)
+            byte[] bin = new byte[44];
+            float[] positions =
+            {
+                0f, 0f, 0f,
+                1f, 0f, 0f,
+                0f, 1f, 0f
+            };
+            Buffer.BlockCopy(positions, 0, bin, 0, 36);
+            ushort[] indices = { 0, 1, 2 };
+            Buffer.BlockCopy(indices, 0, bin, 36, 6);
+
+            const string json =
+                "{\"asset\":{\"version\":\"2.0\"}," +
+                "\"scene\":0," +
+                "\"scenes\":[{\"nodes\":[0]}]," +
+                "\"nodes\":[{\"mesh\":0,\"name\":\"SmokeTri\"}]," +
+                "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}]," +
+                "\"buffers\":[{\"byteLength\":44}]," +
+                "\"bufferViews\":[" +
+                    "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36,\"target\":34962}," +
+                    "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":6,\"target\":34963}" +
+                "]," +
+                "\"accessors\":[" +
+                    "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]}," +
+                    "{\"bufferView\":1,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\",\"min\":[0],\"max\":[2]}" +
+                "]}";
+
+            byte[] rawJson = Encoding.UTF8.GetBytes(json);
+            int paddedJsonLen = (rawJson.Length + 3) & ~3;
+            byte[] jsonChunk = new byte[paddedJsonLen];
+            Buffer.BlockCopy(rawJson, 0, jsonChunk, 0, rawJson.Length);
+            for (int i = rawJson.Length; i < paddedJsonLen; i++)
+            {
+                jsonChunk[i] = 0x20; // space padding per glTF 2.0 spec
+            }
+
+            int totalLength = 12 + 8 + jsonChunk.Length + 8 + bin.Length;
+            using var ms = new MemoryStream(totalLength);
+            using var bw = new BinaryWriter(ms);
+
+            // GLB header
+            bw.Write(0x46546C67u); // "glTF"
+            bw.Write(2u);          // version 2
+            bw.Write((uint)totalLength);
+
+            // JSON chunk
+            bw.Write((uint)jsonChunk.Length);
+            bw.Write(0x4E4F534Au); // "JSON"
+            bw.Write(jsonChunk);
+
+            // BIN chunk
+            bw.Write((uint)bin.Length);
+            bw.Write(0x004E4942u); // "BIN\0"
+            bw.Write(bin);
+
+            return ms.ToArray();
+        }
+
+        private static void CleanupGltfTempDir()
+        {
+            if (!string.IsNullOrWhiteSpace(_gltfTempDir) && Directory.Exists(_gltfTempDir))
+            {
+                Directory.Delete(_gltfTempDir, true);
             }
         }
 
         private static void VerifyCorePluginsAndGltfFast()
         {
-            // Core.dll target framework & location
             Assembly core = typeof(World).Assembly;
             string target = core.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName;
             string normalizedLoc = (core.Location ?? string.Empty).Replace('\\', '/');
@@ -272,12 +562,10 @@ namespace TinySweet.UnityGame.Editor
             Check(normalizedLoc.IndexOf("Assets/Plugins/TinySweetCore/Core.dll", StringComparison.OrdinalIgnoreCase) >= 0,
                 $"Expected Core.dll under Assets/Plugins/TinySweetCore/, got '{core.Location}'");
 
-            // Confirm Assets/Plugins/ root has zero stale leftover DLLs
             string pluginsRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "Plugins"));
             string[] rootDlls = Directory.Exists(pluginsRoot) ? Directory.GetFiles(pluginsRoot, "*.dll") : Array.Empty<string>();
             Check(rootDlls.Length == 0, $"Found stale DLL(s) in Assets/Plugins root: {string.Join(", ", rootDlls.Select(Path.GetFileName))}");
 
-            // Confirm Assets/Plugins/TinySweetCore/ has exact 5 DLLs & SHA-256 matches Core/bin/Release/netstandard2.1/Core.dll when present
             string corePluginsDir = Path.Combine(pluginsRoot, "TinySweetCore");
             string[] coreDlls = Directory.GetFiles(corePluginsDir, "*.dll");
             Check(coreDlls.Length == 5, $"Expected 5 DLLs in Assets/Plugins/TinySweetCore/, found {coreDlls.Length}");
@@ -294,7 +582,6 @@ namespace TinySweet.UnityGame.Editor
                 hashStatus = "MATCH";
             }
 
-            // Verify glTFast package assembly compiles and is loadable
             Assembly gltfAssembly = typeof(GltfImport).Assembly;
             Check(gltfAssembly != null, "glTFast assembly (GltfImport) failed to load");
             using (var probe = new GltfImport(deferAgent: new UninterruptedDeferAgent()))
@@ -576,7 +863,7 @@ namespace TinySweet.UnityGame.Editor
 
         private static void Fail(Exception error)
         {
-            EditorApplication.update -= WaitAndVerifyPlayMode;
+            EditorApplication.update -= StepPlayModeVerification;
             SessionState.EraseBool(RunningKey);
             SessionState.EraseString(LogErrorKey);
             Debug.LogError($"TinySweet FAIL {error}");

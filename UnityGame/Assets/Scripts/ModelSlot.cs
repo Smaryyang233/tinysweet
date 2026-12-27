@@ -27,6 +27,9 @@ namespace TinySweet.UnityGame
         [SerializeField] private string sourceAssetPath = string.Empty;
         [SerializeField] private bool autoLoadRuntimeGltf;
 
+        private GltfImport _runtimeGltf;
+        private int _runtimeLoadGeneration;
+
         public string SlotId => slotId;
         public ModelSlotCategory Category => category;
         public Transform PlaceholderRoot => placeholderRoot;
@@ -40,6 +43,7 @@ namespace TinySweet.UnityGame
         }
         public bool AutoLoadRuntimeGltf => autoLoadRuntimeGltf;
         public bool IsReplaced => customModelRoot != null && customModelRoot.childCount > 0;
+        public bool HasOwnedRuntimeGltf => _runtimeGltf != null;
 
         public void Configure(
             string id,
@@ -62,6 +66,21 @@ namespace TinySweet.UnityGame
             if (autoLoadRuntimeGltf && !IsReplaced && !string.IsNullOrWhiteSpace(sourceAssetPath))
             {
                 await LoadRuntimeGltfAsync(sourceAssetPath);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            ReleaseRuntimeGltf();
+        }
+
+        public void ReleaseRuntimeGltf()
+        {
+            _runtimeLoadGeneration++;
+            if (_runtimeGltf != null)
+            {
+                _runtimeGltf.Dispose();
+                _runtimeGltf = null;
             }
         }
 
@@ -208,6 +227,22 @@ namespace TinySweet.UnityGame
 
         public void ClearReplacement()
         {
+            ClearReplacementInternal(bumpGeneration: true);
+        }
+
+        private void ClearReplacementInternal(bool bumpGeneration)
+        {
+            if (bumpGeneration)
+            {
+                _runtimeLoadGeneration++;
+            }
+
+            if (_runtimeGltf != null)
+            {
+                _runtimeGltf.Dispose();
+                _runtimeGltf = null;
+            }
+
             if (customModelRoot != null)
             {
                 for (int i = customModelRoot.childCount - 1; i >= 0; i--)
@@ -230,6 +265,8 @@ namespace TinySweet.UnityGame
 
         /// <summary>
         /// Optional runtime glTFast loader for streaming external .glb/.gltf files directly into this slot.
+        /// Retains GltfImport ownership on _runtimeGltf until ClearReplacement() or OnDestroy() so meshes,
+        /// materials, and textures stay alive while the replacement is active.
         /// </summary>
         public async Task<bool> LoadRuntimeGltfAsync(string uriOrFilePath)
         {
@@ -245,28 +282,51 @@ namespace TinySweet.UnityGame
                 customModelRoot = customGo.transform;
             }
 
+            int generation = ++_runtimeLoadGeneration;
+            GltfImport gltf = null;
+            GameObject holder = null;
+
             try
             {
                 IDeferAgent deferAgent = Application.isPlaying ? null : new UninterruptedDeferAgent();
-                using var gltf = new GltfImport(deferAgent: deferAgent);
+                gltf = new GltfImport(deferAgent: deferAgent);
                 bool loaded = await gltf.Load(uriOrFilePath);
+
+                if (this == null || generation != _runtimeLoadGeneration)
+                {
+                    gltf.Dispose();
+                    return false;
+                }
+
                 if (!loaded)
                 {
+                    gltf.Dispose();
                     Debug.LogWarning($"ModelSlot[{slotId}]: glTFast failed to load '{uriOrFilePath}'.");
                     return false;
                 }
 
-                ClearReplacement();
-                var holder = new GameObject($"{slotId}_RuntimeGltf");
-                holder.transform.SetParent(customModelRoot, false);
-
+                holder = new GameObject($"{slotId}_RuntimeGltf");
                 bool instantiated = await gltf.InstantiateMainSceneAsync(holder.transform);
-                if (!instantiated)
+
+                if (this == null || generation != _runtimeLoadGeneration)
                 {
-                    if (Application.isPlaying) Destroy(holder); else DestroyImmediate(holder);
+                    DestroySafe(holder);
+                    gltf.Dispose();
                     return false;
                 }
 
+                if (!instantiated)
+                {
+                    DestroySafe(holder);
+                    gltf.Dispose();
+                    return false;
+                }
+
+                ClearReplacementInternal(bumpGeneration: false);
+                _runtimeGltf = gltf;
+                gltf = null;
+
+                holder.transform.SetParent(customModelRoot, false);
                 AlignAndFitInstance(holder);
                 SetPlaceholderVisualsActive(false);
                 sourceAssetPath = uriOrFilePath;
@@ -274,8 +334,27 @@ namespace TinySweet.UnityGame
             }
             catch (Exception ex)
             {
+                DestroySafe(holder);
+                gltf?.Dispose();
                 Debug.LogWarning($"ModelSlot[{slotId}]: runtime glTFast exception for '{uriOrFilePath}': {ex.Message}");
                 return false;
+            }
+        }
+
+        private static void DestroySafe(GameObject go)
+        {
+            if (go == null)
+            {
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                Destroy(go);
+            }
+            else
+            {
+                DestroyImmediate(go);
             }
         }
     }

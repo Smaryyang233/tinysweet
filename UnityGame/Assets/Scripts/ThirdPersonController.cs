@@ -266,6 +266,13 @@ namespace TinySweet.UnityGame
                 modelAnimator.runtimeAnimatorController = defaultAnimatorController;
             }
 
+            Animator rootAnimator = GetComponent<Animator>();
+            if (rootAnimator != null && rootAnimator != modelAnimator)
+            {
+                rootAnimator.enabled = false;
+                transform.localScale = Vector3.one;
+            }
+
             animator = modelAnimator;
 
             if (fallbackVisualRoot != null)
@@ -275,6 +282,46 @@ namespace TinySweet.UnityGame
 
             UpdateAnimatorParameters();
             return true;
+        }
+
+        /// <summary>
+        /// Detaches any mounted custom character model and restores the fallback silhouette rig
+        /// and root Animator (if present).
+        /// </summary>
+        public void DetachCharacterModel()
+        {
+            if (characterModelMount != null)
+            {
+                for (int i = characterModelMount.childCount - 1; i >= 0; i--)
+                {
+                    GameObject existing = characterModelMount.GetChild(i).gameObject;
+                    if (Application.isPlaying) Destroy(existing); else DestroyImmediate(existing);
+                }
+            }
+
+            transform.localScale = Vector3.one;
+            Animator rootAnimator = GetComponent<Animator>();
+            if (rootAnimator != null)
+            {
+                rootAnimator.enabled = true;
+                if (rootAnimator.runtimeAnimatorController == null && defaultAnimatorController != null)
+                {
+                    rootAnimator.runtimeAnimatorController = defaultAnimatorController;
+                }
+                animator = rootAnimator;
+            }
+            else
+            {
+                animator = null;
+            }
+
+            if (fallbackVisualRoot != null)
+            {
+                fallbackVisualRoot.gameObject.SetActive(true);
+            }
+
+            ApplyCapsuleHeight(IsCrouching);
+            UpdateAnimatorParameters();
         }
 
         private void ApplyCapsuleHeight(bool crouching)

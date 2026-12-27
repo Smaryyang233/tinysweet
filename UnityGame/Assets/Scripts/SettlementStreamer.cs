@@ -81,7 +81,7 @@ namespace TinySweet.UnityGame
                 EnsureSettlementLoaded(0);
             }
 
-            EvaluateStreaming(true);
+            EvaluateStreaming();
         }
 
         private void OnDestroy()
@@ -98,13 +98,13 @@ namespace TinySweet.UnityGame
             if (_checkTimer >= checkIntervalSeconds)
             {
                 _checkTimer = 0f;
-                EvaluateStreaming(false);
+                EvaluateStreaming();
             }
         }
 
         public bool IsSettlementLoaded(int index)
         {
-            return _loadedIndices.Contains(index);
+            return _states.TryGetValue(index, out StreamState state) && state == StreamState.Loaded;
         }
 
         public Scene GetLoadedScene(int index)
@@ -161,7 +161,7 @@ namespace TinySweet.UnityGame
             }
         }
 
-        public void EvaluateStreaming(bool forceImmediate)
+        public void EvaluateStreaming()
         {
             InitializeStates();
             if (playerTransform == null)
@@ -279,6 +279,11 @@ namespace TinySweet.UnityGame
             string scenePath = loc.SceneAssetPath;
             op.completed += _ =>
             {
+                if (this == null)
+                {
+                    return;
+                }
+
                 Scene loaded = SceneManager.GetSceneByPath(scenePath);
                 if (loaded.IsValid() && loaded.isLoaded)
                 {
@@ -305,16 +310,23 @@ namespace TinySweet.UnityGame
             }
 
             _states[loc.Index] = StreamState.Unloading;
+            _loadedIndices.Remove(loc.Index);
             AsyncOperation op = SceneManager.UnloadSceneAsync(existing);
             if (op == null)
             {
                 _states[loc.Index] = StreamState.Loaded;
+                _loadedIndices.Add(loc.Index);
                 return;
             }
 
             int settlementIndex = loc.Index;
             op.completed += _ =>
             {
+                if (this == null)
+                {
+                    return;
+                }
+
                 _states[settlementIndex] = StreamState.Unloaded;
                 _loadedIndices.Remove(settlementIndex);
                 SettlementUnloaded?.Invoke(settlementIndex);
