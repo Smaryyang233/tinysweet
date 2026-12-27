@@ -30,11 +30,12 @@ public partial class Main
     }
     int residentFilter,residentPage,journalFilter,journalPage,selectedResident=1;
     string lastReplyHead="",lastReplyBody="";
-    static readonly string[] ResidentFilters=["街坊","全部","白杨站","北湖镇","青石坝","河湾"];
+    long inquiryItem;
     static string Stamp(int minutes)=>$"第{minutes/1440+1}天 {minutes/60%24:00}:{minutes%60:00}";
     void ResetSocietyUi(bool full=false)
     {
         residentPage=journalPage=0;
+        inquiryItem=0;
         lastReplyHead=lastReplyBody="";
         if(full)
         {
@@ -47,9 +48,9 @@ public partial class Main
     {
         if(residentFilter==0)return Enumerable.Range(1,World.Neighbors.Length).ToArray();
         if(residentFilter==1)return Enumerable.Range(1,World.Population).ToArray();
-        string target=residentFilter switch {2=>"白杨站",3=>"北湖镇",4=>"青石坝",_=>"河湾营地"};
+        string target=World.SettlementNames[residentFilter-2];
         var ids=new List<int>(260);
-        for(int id=World.Neighbors.Length+1;id<=World.Population;id++)
+        for(int id=1;id<=World.Population;id++)
             if(world.Profile(id).Settlement==target)ids.Add(id);
         return ids.ToArray();
     }
@@ -63,8 +64,9 @@ public partial class Main
     void AskResident(int id,Topic topic)
     {
         if(!CanTrade)return;
-        int before=world.Journal.Count;
-        var entry=world.Ask(id,topic);
+        long item=topic==Topic.Lost?inquiryItem:0;
+        if(topic==Topic.Lost && !world.InquiryIds().Contains(item))return;
+        var entry=world.Ask(id,topic,item,out bool added);
         string who=world.Profile(id).Name;
         string label=topic switch {Topic.Lost=>"失物线索",Topic.Market=>"市集动态",_=>"远方传闻"};
         if(entry==null)
@@ -76,19 +78,18 @@ public partial class Main
         }
         lastReplyHead=$"{entry.Source}   ·   转述   ·   发生 {Stamp(entry.Happened)}";
         lastReplyBody=entry.Text;
-        note=world.Journal.Count>before
+        note=added
             ?$"已写入手记 · {entry.Source}：{entry.Text}"
             :$"手记已有该条 · {entry.Source}：{entry.Text}";
     }
     void SyncJournalBulletin()
     {
         if(!CanTrade)return;
-        int before=world.Journal.Count;
-        var entry=world.SyncBulletin();
+        var entry=world.SyncBulletin(out bool added);
         journalPage=0;
         lastReplyHead=$"市集公告   ·   已同步   ·   {Stamp(entry.Learned)}";
         lastReplyBody=entry.Text;
-        note=world.Journal.Count>before
+        note=added
             ?$"已同步市集公告：{entry.Text}"
             :"市集公告已是最新，手记中已有该条记录";
     }
@@ -101,16 +102,19 @@ public partial class Main
         R(46,119,532,681,Panel);
         T(70,160,"居民名录",24,TextColor,true);
         T(340,159,$"共 {list.Length:N0} 人",17,Mint,true,214,HorizontalAlignment.Right);
-        for(int i=0;i<ResidentFilters.Length;i++)
+        void Filter(int filter)
         {
-            int filter=i;
-            Chip(70+i*81,178,77,ResidentFilters[i],()=>{
-                residentFilter=filter;
-                residentPage=0;
-                var next=FilteredResidents();
-                if(next.Length>0 && !next.Contains(selectedResident))selectedResident=next[0];
-            },residentFilter==i,true,36,15);
+            residentFilter=filter;
+            residentPage=0;
+            var next=FilteredResidents();
+            if(next.Length>0 && !next.Contains(selectedResident))selectedResident=next[0];
         }
+        int towns=World.SettlementNames.Count,index=Math.Max(0,residentFilter-2);
+        Chip(70,178,84,"街坊",()=>Filter(0),residentFilter==0,true,36,15);
+        Chip(160,178,84,"全部",()=>Filter(1),residentFilter==1,true,36,15);
+        Chip(250,178,42,"‹",()=>Filter(2+(index+towns-1)%towns),false,true,36);
+        Chip(298,178,208,$"{World.SettlementNames[index]}   {index+1}/{towns}",()=>Filter(2+index),residentFilter>=2,true,36,15);
+        Chip(512,178,42,"›",()=>Filter(2+(index+1)%towns),false,true,36);
         int rowY=228;
         foreach(int id in list.Skip(residentPage*8).Take(8))
         {
@@ -121,8 +125,8 @@ public partial class Main
             bool hover=box.HasPoint(GetLocalMousePosition());
             R(70,rowY,484,54,active?"285149":hover?"2c434b":"1c3038");
             R(70,rowY,4,54,local?(world.Working(id-1)?Mint:Gold):Colors[(int)p.State]);
-            T(88,rowY+24,p.Name,18,active?Mint:TextColor,true,110);
-            T(202,rowY+24,p.Occupation,15,Dim,false,120);
+            T(88,rowY+24,p.Name,16,active?Mint:TextColor,true,178);
+            T(270,rowY+24,p.Occupation,15,Dim,false,88);
             string st=local?world.Routine(id-1):Names[(int)p.State];
             T(330,rowY+24,st,15,local?(world.Working(id-1)?Mint:Gold):Colors[(int)p.State],true,210,HorizontalAlignment.Right);
             T(88,rowY+45,$"#{p.Id:0000}   ·   {p.Settlement} · {p.District}",14,Dim,false,284);
@@ -143,10 +147,10 @@ public partial class Main
         var rels=world.Relations(selectedResident);
         bool isLocal=prof.Id<=World.Neighbors.Length;
         R(618,142,5,42,isLocal?Mint:Gold);
-        T(636,174,prof.Name,28,TextColor,true,160);
-        T(764,173,$"#{prof.Id:0000}   ·   {prof.Occupation}",17,Dim,true,200);
+        T(636,174,prof.Name,20,TextColor,true,214);
+        T(852,173,$"#{prof.Id:0000} · {prof.Occupation}",14,Dim,true,140);
         string statusText=isLocal?world.Routine(prof.Id-1):Names[(int)prof.State];
-        T(952,173,statusText,17,isLocal?(world.Working(prof.Id-1)?Mint:Gold):Colors[(int)prof.State],true,174,HorizontalAlignment.Right);
+        T(994,173,statusText,14,isLocal?(world.Working(prof.Id-1)?Mint:Gold):Colors[(int)prof.State],true,132,HorizontalAlignment.Right);
 
         R(618,198,508,176,"1c3138");
         T(636,228,"聚落 / 街区",15,Dim);
@@ -172,20 +176,27 @@ public partial class Main
             bool hover=rbox.HasPoint(GetLocalMousePosition());
             R(rx,ry,248,32,hover?"304a52":"1c3138");
             R(rx,ry,3,32,rel.Id<=World.Neighbors.Length?Mint:Gold);
-            T(rx+12,ry+22,rel.Name,16,TextColor,true,116);
-            R(rx+132,ry+13,62,6,Ink);
-            R(rx+132,ry+13,.62f*rel.Strength,6,rel.Strength>=40?Mint:Gold);
+            T(rx+8,ry+22,rel.Name,14,TextColor,true,146);
+            R(rx+156,ry+13,42,6,Ink);
+            R(rx+156,ry+13,.42f*rel.Strength,6,rel.Strength>=40?Mint:Gold);
             T(rx+198,ry+22,$"{rel.Strength}",15,Dim,true,40,HorizontalAlignment.Right);
             int target=rel.Id;
             buttons.Add((rbox,()=>{selectedResident=target;}));
         }
 
         R(618,544,508,1,Line);
-        T(618,576,$"向 {prof.Name} 快捷打听",20,Gold,true,240);
         bool canAsk=CanTrade;
-        string askHint=world.Raid.Active?"外出中不可打听":world.Pending!=null?"等待取用结束":!canAsk?"请先继续计时":"结果实时写入手记";
-        T(860,575,askHint,15,canAsk?Mint:Coral,true,266,HorizontalAlignment.Right);
-        Chip(618,594,162,"失物线索",()=>AskResident(prof.Id,Topic.Lost),false,canAsk,48,17);
+        var ids=world.InquiryIds();
+        int selected=Array.IndexOf(ids,inquiryItem);
+        if(selected<0 && ids.Length>0){selected=0;inquiryItem=ids[0];}
+        if(ids.Length==0)inquiryItem=0;
+        Chip(618,551,40,"‹",()=>inquiryItem=ids[(selected+ids.Length-1)%ids.Length],false,ids.Length>1,36);
+        string targetLabel=inquiryItem==0?"暂无遗失编号":$"{world.Label(inquiryItem)} #{inquiryItem}   {selected+1}/{ids.Length}";
+        T(664,575,targetLabel,16,Gold,true,236,HorizontalAlignment.Center);
+        Chip(904,551,40,"›",()=>inquiryItem=ids[(selected+1)%ids.Length],false,ids.Length>1,36);
+        string askHint=world.Raid.Active?"外出中不可打听":world.Pending!=null?"等待取用结束":!canAsk?"请先继续计时":"向此人打听";
+        T(950,575,askHint,15,canAsk?Mint:Coral,true,176,HorizontalAlignment.Right);
+        Chip(618,594,162,"打听选中失物",()=>AskResident(prof.Id,Topic.Lost),false,canAsk && inquiryItem!=0,48,17);
         Chip(791,594,162,"市集动态",()=>AskResident(prof.Id,Topic.Market),false,canAsk,48,17);
         Chip(964,594,162,"远方传闻",()=>AskResident(prof.Id,Topic.Distant),false,canAsk,48,17);
         R(618,654,508,68,"1c3138");
@@ -267,7 +278,7 @@ public partial class Main
         Chip(76,728,136,"较新",()=>journalPage--,false,journalPage>0);
         Chip(224,728,136,"较早",()=>journalPage++,false,journalPage+1<pages);
         T(382,759,$"{journalPage+1} / {pages}    ·    共 {items.Length} 条",18,Dim);
-        T(954,759,"手记仅保留获知当时的消息快照，不会自动改写",16,Dim,false,570,HorizontalAlignment.Right);
+        T(954,759,"失物保留 64 条，市集和远方各 32 条，按获知顺序更新",16,Dim,false,570,HorizontalAlignment.Right);
     }
     void DrawMarket()
     {

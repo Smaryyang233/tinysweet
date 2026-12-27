@@ -60,7 +60,7 @@ public sealed partial class World
         if(Incident==Outcome.Friend)
         {
             foreach(long id in Children(Site).Where(NearDrop).ToArray())
-                if(!Recover(id))RelocateItem(id,new(Gear.Stash));
+                if(!Recover(id)){RelocateItem(id,new(Gear.Stash));CloseLoss(id);}
         }
         else if(Incident==Outcome.Stranger)
         {

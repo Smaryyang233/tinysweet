@@ -43,72 +43,53 @@ public partial class Main
         Chip(1204,660,309,$"维修 {Math.Ceiling(90*world.HandFactor)} 分钟    /    +20 券",()=>{world.OddJob();note="零工完成，获得 20 券";},false,can,62);
         T(880,769,"顾客提供维修工具和材料。手臂受伤会延长工时。",17,Dim);
     }
-    JournalEntry? KnownLostNote(long id)
+    string KnownLocation(long id)=>world.KnownRoot(id) switch {
+        0=>"下落不明",Gear.Shop=>"旧货商（已打听）",Gear.Scavenger=>"拾荒者（线索）",
+        var root when Gear.OnFloor(root)=>world.Label(root)+"（上次）",
+        var root=>world.Label(root)};
+    void Retrieve(long id,bool quoted)
     {
-        var latest=world.Journal
-            .Where(n=>n.Topic==Topic.Lost && n.ItemId==id)
-            .OrderByDescending(n=>n.Happened)
-            .ThenByDescending(n=>n.Learned)
-            .FirstOrDefault();
-        if(latest==null || latest.Text.StartsWith("在"))return null;
-        return latest;
+        if(quoted && (!CanTrade || world.RedemptionPrice(id)==null))return;
+        if(!quoted && !world.NearDrop(id) && world.KnownLoss(id)!=null)return;
+        note=world.Recover(id)?"已取回原物":"请检查位置、收纳空间与代金券";
     }
-    bool KnowsAtShop(long id,Place p,JournalEntry? clue)=>
-        p.Parent==Gear.Shop && clue!=null && clue.Text.StartsWith("旧货商") &&
-        clue.Happened>=Math.Clamp(p.Since,World.Start,world.Minutes);
-    string KnownLocation(long id)
-    {
-        long root=world.Root(id);
-        if(root is Gear.Shop or Gear.Scavenger)
-        {
-            var clue=KnownLostNote(id);
-            if(clue==null)return "下落不明";
-            return KnowsAtShop(id,world.Places[id],clue)?"旧货商":"拾荒者";
-        }
-        return world.Label(root);
-    }
-    long[] VisibleLostRoots()=>world.Places
-        .Where(v=>Gear.OnFloor(v.Value.Parent) || v.Value.Parent==Gear.Stash ||
-            (v.Value.Parent is Gear.Shop or Gear.Scavenger && KnownLostNote(v.Key)!=null))
-        .Select(v=>v.Key)
-        .OrderByDescending(world.NearDrop)
-        .ToArray();
     void DrawLost()
     {
-        var roots=VisibleLostRoots();
+        var roots=world.LostRoots();
         int last=Math.Max(0,(roots.Length-1)/7);
         lostPage=Math.Clamp(lostPage,0,last);
         R(46,119,910,681,Panel);R(976,119,578,681,Panel);
         T(80,176,"物品去向",27,TextColor,true);
-        T(80,221,$"你在{world.Label(world.Site)}   X {world.PlayerX:0.0}    Z {world.PlayerZ:0.0}    /    仅显示储物柜、地表与已获知线索",17,Dim);
+        T(80,221,$"你在{world.Label(world.Site)}   X {world.PlayerX:0.0}    Z {world.PlayerZ:0.0}    /    地表标记为上次所见，靠近后核实",17,Dim);
         int y=249;
         if(roots.Length==0)T(80,321,"储物柜为空，暂无已获知去向的遗失物品。",21,Dim);
         foreach(long id in roots.Skip(lostPage*7).Take(7))
         {
-            var p=world.Places[id];
-            var clue=p.Parent is Gear.Shop or Gear.Scavenger?KnownLostNote(id):null;
-            bool knowShop=KnowsAtShop(id,p,clue);
-            string where;
-            if(Gear.OnFloor(p.Parent))where=$"{world.Label(p.Parent)}  X {p.FloorX:0.0}   Z {p.FloorZ:0.0}";
-            else if(p.Parent==Gear.Stash)where=world.Label(p.Parent);
-            else if(knowShop)where="旧货商（已打听）";
-            else where=clue?.Evidence==Evidence.Witnessed?"拾荒者（目击）":"拾荒者（转述）";
+            var loss=world.KnownLoss(id);
+            var p=loss?.Last;
+            bool floor=p!=null && Gear.OnFloor(p.Parent);
+            string where=floor?$"{world.Label(p!.Parent)}  X {p.FloorX:0.0}   Z {p.FloorZ:0.0}":KnownLocation(id);
+            bool shop=world.KnowsSale(id);
+            int? price=world.RedemptionPrice(id);
             R(80,y,842,58,"20353d");
             T(96,y+36,$"{world.Label(id)}  #{id}",18,TextColor,true);
             T(318,y+36,Kg(id),17,Dim);
-            T(445,y+36,where,17,knowShop || Gear.OnFloor(p.Parent) || p.Parent==Gear.Stash?Gold:Mint);
-            bool can=world.NearDrop(id)||(!world.Raid.Active && (p.Parent==Gear.Stash || (knowShop && CanTrade)));
-            string actionLabel=knowShop?$"赎回  {world.Price(id)} 券":p.Parent is Gear.Shop or Gear.Scavenger?"待打听":"取回";
+            T(445,y+(p==null?36:24),where,17,shop || floor || loss==null?Gold:Mint);
+            if(p!=null)T(445,y+46,p.Since==0?"时间不详":$"上次线索 · {Stamp(p.Since)}",14,Dim);
+            bool can=world.NearDrop(id) || loss==null && !world.Raid.Active || price!=null && CanTrade;
+            bool ask=loss!=null && !shop && !can;
+            string actionLabel=shop?(price==null?(world.Raid.Active?"回城赎回":"等待取用"):$"赎回  {price} 券"):ask?"打听此物":"取回";
             Chip(753,y+6,160,actionLabel,()=>{
-                note=world.Recover(id)?"已取回原物":"收纳空间或代金券不足";
-            },can,can,46);
+                if(ask){inquiryItem=id;fieldTab=3;}
+                else Retrieve(id,shop);
+            },can,can || ask,46);
             y+=65;
         }
         Chip(80,724,136,"上一页",()=>lostPage--,false,lostPage>0);
         Chip(229,724,136,"下一页",()=>lostPage++,false,lostPage<last);
         T(405,755,$"{lostPage+1} / {last+1}",18,Dim);
         T(1012,176,"流转记录",27,TextColor,true);
-        T(1012,221,"仅记录亲手放下与取回；未目击流转请向街坊打听。",17,Dim);
+        T(1012,221,"仅记录个人操作。未目击的流转请向街坊打听。",17,Dim);
         int row=0;
         foreach(string entry in world.History.Take(9))T(1012,284+row++*44,entry,17,row==1?Mint:Dim,false,516);
         Chip(1012,724,244,"查看个人手记",()=>fieldTab=6);

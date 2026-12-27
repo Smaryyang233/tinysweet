@@ -7,8 +7,9 @@ Windows x64 第三人称 3D 生存沙盒试玩版。玩家以普通居民身份�
 按 Tab 新增「手记」页并升级「居民」页。千名居民拥有按种子生成的独立档案、聚落/街区、性格/目标、现金与熟人关系网，并随每日出工、晚市交易与迁居产生真实记忆流转。
 
 - **个人手记（Journal）**：仅记录亲眼目击与已打听消息，标注获知时间、发生时间、消息来源，并明确区分「目击」与「转述」；支持分类筛选、翻页与显式「同步市集公告」按钮。严格保持信息隔离，未打听前「储物与失物」与手记均不剧透失物是否已被拾荒者带走或转卖旧货商。
-- **居民名录与快捷打听**：在「居民」页可按街坊、全部千人或四大聚落（白杨站、北湖镇、青石坝、河湾营地）翻页查阅档案与点击跳转关系摘要，并向选中居民快捷打听「失物线索」「市集动态」「远方传闻」，结果实时写入个人手记。暂停或外出探索期间按规则限制打听与同步公告。
-- 核心模拟见 Core/Society.cs、Core/Memory.cs，界面与交互见 Game/TownUI.cs、Game/Clinic.cs、Game/Field.cs。存档格式升级至 4，支持 v0.1 至 v0.4 存档平滑迁移。
+- **居民名录与快捷打听**：在「居民」页可按街坊、全部千人或12 个聚落（共 36 个街区）翻页查阅档案与点击跳转关系摘要，并向选中居民快捷打听「失物线索」「市集动态」「远方传闻」，结果实时写入个人手记。暂停或外出探索期间按规则限制打听与同步公告。
+- 核心模拟见 Core/Society.cs、Core/Memory.cs，界面与交互见 Game/TownUI.cs、Game/Clinic.cs、Game/Field.cs。存档格式升级至 5，可读取格式 1 至 4。旧档按初始聚落和种子生成姓名，六位街坊固定，迁居保留姓名。已有手记保留旧署名和原文。旧档无法确认的消息只作历史资料，可按编号重新打听。
+- 失物页显示最后所见或已获知的线索。点「打听此物」或在居民页用左右箭头切换编号，向周衡询问本轮收购情况。手记按获知顺序保留失物 64 条、市集和远方各 32 条。旧条目移出后，尚未取回的物品仍保留已知去向。
 - [v0.5 社会、手记与窗口自检记录](TESTS-v0.5.md)
 
 ## v0.4 居民生活试玩
@@ -47,14 +48,14 @@ Windows x64 第三人称 3D 生存沙盒试玩版。玩家以普通居民身份�
 
 ## 目录
 
-- `Core` 是不依赖 Godot 的时钟、物品、居民与 JSON 存档。玩家编号 0，居民编号 1 到 1000。Society 与 Memory 负责千人档案、关系网、记忆传播与个人手记；Expedition 管理探索，Gear 管理容器树和物品位置，Recovery 处理六部位伤病与脱险。
+- `Core` 是不依赖 Godot 的时钟、物品、居民与 JSON 存档。玩家编号 0，居民编号 1 到 1000。Society 与 Memory 负责千人档案、关系网、记忆传播与个人手记。Lost 保存失物轮次和最后已知状态。Expedition 管理探索，Gear 管理容器树和物品位置，Recovery 处理六部位伤病与脱险。
 - `Game` 是 Godot 工程。Main 处理控制、HUD 和性能采样。Menu 管理菜单、焦点和鼠标模式。Bindings 管理改键，Movement 负责碰撞与姿态，Shelter、Factory 和 Residents 构建 3D 场景与人物。Encounter 管理视线与战斗。Field、Clinic 和 TownUI 绘制装备、康复、失物隔离、居民档案、市集、生活与个人手记界面。
 - `Tests` 是无外部测试框架的 C# 回归测试。使用 `dotnet run --project Tests -c Release` 运行。
 - `tools` 提供构建、授权说明导出、性能对照和模型负载脚本。测试数据和发行物写入 `artifacts`，工具缓存写入 `.work`，均不纳入 Git。
 
 ## 从源码构建
 
-1. 用 Windows x64、PowerShell 7、.NET SDK 9.0.102 和 .NET 8.0.12 运行时。SDK 由 global.json 锁定，目标框架 net8.0。
+1. 用 Windows x64、PowerShell 7、.NET SDK 9.0.102 和 .NET 8.0.12 运行时。SDK 由 global.json 锁定。Game 和 Tests 使用 net8.0。Core 同时面向 net8.0 和 netstandard2.1，执行 `dotnet build Core/Core.csproj -c Release` 可检查两个目标。
 2. 将 Godot 4.5.1 stable .NET win64 解压到 `.work/engine`。目录名保留为 `Godot_v4.5.1-stable_mono_win64`。下载包 SHA-256 为 `8ce2346c05c8a9674ab267b4a0a7e2764a6e47da730713aa932c2a6db774a239`。NuGet.Config 读取引擎自带 SDK 包并从 nuget.org 恢复运行时。
 3. 将对应的 .NET 导出模板中两个 windows_release_x86_64 可执行文件放进上述引擎目录的 `editor_data/export_templates/4.5.1.stable.mono`。构建脚本逐个核对 SHA-256，并使用便携模式。
 4. 在项目根目录执行 `./tools/Build.ps1`。脚本依次测试核心、编译、导入、验证按键、导出和收集许可文件。关闭旧程序后再覆盖导出目录。
@@ -65,7 +66,13 @@ Windows x64 第三人称 3D 生存沙盒试玩版。玩家以普通居民身份�
 
 ## 性能复查
 
-先执行 `./tools/Benchmark.ps1 -Mode off`。如需模型对照，将 Qwen2.5-0.5B-Instruct 的 config.json、tokenizer.json、tokenizer_config.json 和 model.safetensors 放入 `.work/qwen`，准备支持 CUDA 的 Python、PyTorch、Transformers 和 safetensors。执行 `./tools/Benchmark.ps1 -Mode on -Python <python.exe 的路径>`。脚本依赖 nvidia-smi 和单张 NVIDIA GPU。模型仅生成独立的模拟工作负载，不影响 NPC 行为或存档。
+脚本与导出目录从 Game/project.godot 的版本号解析，当前程序为 `artifacts/TinySweet-v0.5.0-win-x64/TinySweet.exe`。缺少该文件会立即报错。用 `./tools/TestBenchmark.ps1` 在 .work 内验证两个模式的路径选择，用 `./tools/Benchmark.ps1 -Mode off -ResolveOnly` 检查本地路径。游戏与 GPU 报告在 `artifacts/results` 下记录实际运行路径 executable 和构建版本 buildVersion。
+
+测量时先执行 `./tools/Benchmark.ps1 -Mode off`。如需模型对照，将 Qwen2.5-0.5B-Instruct 的 config.json、tokenizer.json、tokenizer_config.json 和 model.safetensors 放入 `.work/qwen`，准备支持 CUDA 的 Python、PyTorch、Transformers 和 safetensors。执行 `./tools/Benchmark.ps1 -Mode on -Python <python.exe 的路径>`。脚本依赖 nvidia-smi 和单张 NVIDIA GPU。模型仅生成独立的模拟工作负载，不影响 NPC 行为或存档。
+
+## Unity 6 兼容准备
+
+Core 不引用 Godot 或 Unity。netstandard2.1 构建使用 C# 12 编译，条件引用 System.Text.Json 8.0.6，附带 init 编译标记。现有 Tests 仍在 .NET 8 上运行。后续接入 Unity 时可导入编译好的 Core.dll 和匹配的 JSON 运行依赖，避免直接把 C# 12 源文件放进引擎。仍需在目标编辑器中验证依赖解析、反射序列化与裁剪、IL2CPP、存档文件替换和跨运行时种子一致性。当前游戏仍由 Godot 运行。
 
 ## 版本维护
 

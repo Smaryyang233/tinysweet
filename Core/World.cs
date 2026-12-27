@@ -16,7 +16,7 @@ public sealed record Item(long Id, Goods Kind, int Owner);
 public sealed partial class World
 {
     public const int Population = 1000, Start = 7 * 60, Week = 7 * 1440;
-    public int Version { get; set; } = 4;
+    public int Version { get; set; } = 5;
     public int Seed { get; init; }
     public float PlayerX { get; set; }
     public float PlayerZ { get; set; } = 2;
@@ -52,7 +52,7 @@ public sealed partial class World
 
     public long Issue(Goods kind,int owner)
     {
-        if (owner < 0 || owner > Population || !Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException();
+        if (owner < 0 || owner > Population || !Enum.IsDefined(typeof(Goods),kind)) throw new ArgumentOutOfRangeException();
         var id = NextId;
         NextId = checked(id+1);
         Items.Add(id,new Item(id,kind,owner));
@@ -110,7 +110,7 @@ public sealed partial class World
         }
     }
 
-    public void Validate()=>ValidateState(4);
+    public void Validate()=>ValidateState(5);
 
     internal void ValidateState(int version)
     {
@@ -123,14 +123,14 @@ public sealed partial class World
         {
             var p=People[i];
             if(p==null || p.Id!=i+1 || p.Home is <0 or >=12 || p.Job is <0 or >=4 ||
-               p.Hunger is <0 or >100 || !Enum.IsDefined(p.State)) throw new InvalidDataException("Invalid resident");
+               p.Hunger is <0 or >100 || !Enum.IsDefined(typeof(Activity),p.State)) throw new InvalidDataException("Invalid resident");
         }
         foreach(var (id,item) in Items)
-            if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(item.Kind) ||
+            if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(typeof(Goods),item.Kind) ||
                item.Owner is < -3 or >Population) throw new InvalidDataException("Invalid item");
         ValidateTown();
         ValidateGear();
-        if(Version==4)ValidateSociety();
+        if(Version>=4)ValidateSociety();
     }
 }
 

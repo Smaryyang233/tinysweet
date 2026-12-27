@@ -106,7 +106,9 @@ try
     w.Advance(720);
     Saves.Save(w,slot);
     w=Saves.Load(slot,out _);
-    Check(w.Root(bag)==Gear.Shop && w.Root(bandage)==Gear.Shop && w.OddJob() && w.OddJob() && w.Recover(bag) &&
+    Check(w.Root(bag)==Gear.Shop && w.Root(bandage)==Gear.Shop && w.OddJob() && w.OddJob() &&
+        !w.Recover(bag) && !w.Recover(kit) && w.Ask(3,Topic.Lost,bag)?.Event==LostEvent.Sale && w.Recover(bag) &&
+        w.Ask(3,Topic.Lost,kit)?.Event==LostEvent.Sale &&
         w.Recover(kit) && !w.Recover(kit) && w.Items.Count==initial,"resale, repurchase once and original IDs");
     Check(w.QueueUse(bandage,3) && w.AdvanceUse(20)!="" && !w.Injured && !w.QueueUse(bandage,3),"targeted treatment");
     w.EnterFactory();w.Credits=0;w.Wounds[2]=w.Wounds[3]=100;w.BeginRescue();w.Incident=Outcome.Captured;
@@ -244,7 +246,7 @@ try
     var old03=Legacy(stall,2);
     File.WriteAllText(slot,old03.ToJsonString());
     var imported=Saves.Load(slot,out backup);
-    Check(!backup && imported.Version==4 && imported.TodayNet==0 && imported.Credits==stall.Credits &&
+    Check(!backup && imported.Version==5 && imported.TodayNet==0 && imported.Credits==stall.Credits &&
         imported.Have(Goods.Parts)==2 && imported.Journal.Count==0 && imported.Relations(1000).Length>0,"v0.3 migration retains money and items");
     // Exercise pre-expedition JSON without ever writing into the source slot.
     var fresh=World.Create();
@@ -256,10 +258,11 @@ try
     File.WriteAllText(slot,legacy.ToJsonString());
     Check(Saves.Digest(Saves.Load(slot,out backup))==Saves.Digest(fresh) && !backup,"v0.1 field defaults and seeded society");
     CheckUpgrade(slot);
+    SocietyTests.Run(Check,slot);
     if(args is ["--legacy" or "--site",var source])
     {
         var prior=Saves.Load(source,out backup);
-        Check(prior.Version==4 && prior.Profile(1).Name=="林岚" && prior.Relations(1000).Length>0,"archived society migration");
+        Check(prior.Version==5 && prior.Profile(1).Name=="林岚" && prior.Relations(1000).Length>0,"archived society migration");
         if(args[0]=="--site")
             Check(!backup && prior.Raid.Active && prior.Gathered==1 && prior.Items.Count==initial+1,"import v0.2 loaded cache");
         else Check(!backup && !prior.Raid.Active && prior.Grounded && prior.Items.Count>=initial,"import archived world");
@@ -344,7 +347,7 @@ void CheckNews(string slot)
     var unseen=World.Create();
     unseen.EnterFactory(true);unseen.Drop(gun);unseen.ReturnHome();
     unseen.Advance(720);
-    Check(unseen.Root(gun)==Gear.Shop && unseen.Journal.Count==0 && unseen.SyncBulletin().Topic==Topic.Market &&
+    Check(unseen.Root(gun)==Gear.Shop && unseen.Journal.Count==0 && !unseen.Recover(gun) && unseen.SyncBulletin().Topic==Topic.Market &&
         unseen.Journal.All(n=>n.ItemId==0 && !n.Text.Contains("旧货商")) && unseen.Ask(3,Topic.Lost,gun)?.ItemId==gun,
         "unseen resale remains private even after reading the bulletin");
     var seen=World.Create();
@@ -366,6 +369,7 @@ JsonObject Legacy(World w,int version)
     var json=JsonNode.Parse(Saves.Encode(w))!.AsObject();
     json["Version"]=version;
     json.Remove("Journal");
+    json.Remove("Losses");
     if(version<3)json.Remove("Town");
     foreach(var person in json["People"]!.AsArray())
     {
@@ -389,16 +393,16 @@ void CheckUpgrade(string slot)
     old.Advance(725); // The 08:45 drop is first processed at 14:50 and resold at 20:50.
     File.WriteAllText(slot,Legacy(old,3).ToJsonString());
     var loaded=Saves.Load(slot,out bool backup);
-    Check(!backup && loaded.Version==4 && loaded.Minutes==old.Minutes && loaded.Town.Book.SequenceEqual(old.Town.Book) &&
+    Check(!backup && loaded.Version==5 && loaded.Minutes==old.Minutes && loaded.Town.Book.SequenceEqual(old.Town.Book) &&
         loaded.Relations(2).SequenceEqual(old.Relations(2)) && loaded.Town.Trusted &&
         loaded.Town.Parts==old.Town.Parts && loaded.Credits==old.Credits && loaded.Raid.Greenhouse && loaded.Raid.Active &&
         loaded.Gathered==1 && loaded.Root(gun)==Gear.Shop && loaded.Journal.Count==0 &&
         Saves.Digest(loaded)==Saves.Digest(Saves.Load(slot,out _)),"v3 migration retains market, outing and items without invented journal");
     Check(loaded.Ask(3,Topic.Lost,gun)?.Text.Contains("旧货商")==true,"old shop inventory can be learned by asking");
     Saves.Save(loaded,slot);
-    Check(Saves.Digest(loaded)==Saves.Digest(Saves.Load(slot,out _)),"v3 to v4 roundtrip");
+    Check(Saves.Digest(loaded)==Saves.Digest(Saves.Load(slot,out _)),"v3 to v5 roundtrip");
     var corrupt=JsonNode.Parse(Saves.Encode(loaded))!;
     corrupt["Journal"]![0]!["Learned"]=loaded.Minutes+1;
     File.WriteAllText(slot,corrupt.ToJsonString());
-    Check(Saves.Load(slot,out backup).Version==4 && backup,"reject future journal time and migrate v3 backup");
+    Check(Saves.Load(slot,out backup).Version==5 && backup,"reject future journal time and migrate v3 backup");
 }

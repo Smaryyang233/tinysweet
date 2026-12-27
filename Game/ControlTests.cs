@@ -235,8 +235,8 @@ public partial class Main
             residentFilter=1;
             if(FilteredResidents().Length!=World.Population)throw new InvalidOperationException("all residents filter");
             int settlementSum=0;
-            for(int f=2;f<=5;f++){residentFilter=f;settlementSum+=FilteredResidents().Length;}
-            if(settlementSum!=World.Population-6)throw new InvalidOperationException("settlement partition");
+            for(int f=2;f<2+World.SettlementNames.Count;f++){residentFilter=f;settlementSum+=FilteredResidents().Length;}
+            if(settlementSum!=World.Population)throw new InvalidOperationException("settlement partition");
             var sampleProfile=world.Profile(100);
             if(sampleProfile.Cash<=0 || string.IsNullOrWhiteSpace(sampleProfile.Personality) ||
                 string.IsNullOrWhiteSpace(sampleProfile.Goal) || world.Relations(100).Length==0)
@@ -248,26 +248,27 @@ public partial class Main
             world.Drop(pistol);
             world.ReturnHome();
             world.Advance(360);
-            if(world.Root(pistol)!=Gear.Scavenger || world.Journal.Count!=0 || KnownLostNote(pistol)!=null ||
-                VisibleLostRoots().Contains(pistol) || KnownLocation(pistol)!="下落不明")
+            if(world.Root(pistol)!=Gear.Scavenger || world.Journal.Count!=0 || !world.LostRoots().Contains(pistol) ||
+                KnownLocation(pistol)!="旧工厂（上次）" || world.Recover(pistol))
                 throw new InvalidOperationException("lost item spoiler before inquiry");
             world.Advance(60);
             Press(Key.P);
+            inquiryItem=pistol;
             AskResident(6,Topic.Lost);
             SyncJournalBulletin();
             if(world.Journal.Count!=0)throw new InvalidOperationException("paused inquiry or sync");
             Press(Key.P);
             AskResident(6,Topic.Lost);
             if(world.Journal.Count!=1 || world.Journal[0].Evidence!=Evidence.Reported ||
-                world.Journal[0].Source!="陈叔" || KnownLostNote(pistol)==null || !VisibleLostRoots().Contains(pistol) ||
-                KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+                world.Journal[0].Source!="陈叔" || world.KnownLoss(pistol)?.Event!=LostEvent.Taken || !world.LostRoots().Contains(pistol) ||
+                world.KnowsSale(pistol))
                 throw new InvalidOperationException("scavenger inquiry");
             world.Advance(360);
-            if(world.Root(pistol)!=Gear.Shop || KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+            if(world.Root(pistol)!=Gear.Shop || world.KnowsSale(pistol) || world.Recover(pistol))
                 throw new InvalidOperationException("resale spoiler before inquiry");
             AskResident(3,Topic.Lost);
             if(world.Journal.Count!=2 || world.Journal[0].Source!="周衡" ||
-                !KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+                !world.KnowsSale(pistol))
                 throw new InvalidOperationException("shop inquiry");
             SyncJournalBulletin();
             if(world.Journal[0].Topic!=Topic.Market || world.Journal[0].Source!="市集公告" ||
@@ -279,7 +280,15 @@ public partial class Main
             AskResident(6,Topic.Distant);
             if(world.Journal[0].Topic!=Topic.Distant || world.Journal[0].Source!="陈叔")
                 throw new InvalidOperationException("distant inquiry");
-            if(!world.Recover(pistol) || world.Journal[0].Evidence!=Evidence.Witnessed || world.Journal[0].SourceId!=0)
+            clock.Paused=true;
+            Retrieve(pistol,true);
+            clock.Paused=false;
+            weekLeft=10;
+            Retrieve(pistol,true);
+            weekLeft=0;
+            if(world.Carried(pistol))throw new InvalidOperationException("stale paused or fast-forward shop click");
+            Retrieve(pistol,true);
+            if(!world.Carried(pistol) || world.Recover(pistol) || world.Journal[0].Evidence!=Evidence.Witnessed || world.Journal[0].SourceId!=0)
                 throw new InvalidOperationException("witnessed recovery");
             journalFilter=0;int allNotes=FilteredJournal().Length;
             journalFilter=1;int lostNotes=FilteredJournal().Length;
@@ -297,6 +306,24 @@ public partial class Main
             if(!details || LookEnabled || fieldTab!=6)throw new InvalidOperationException("journal tab mouse");
             Press(Key.Escape);
             if(details || !LookEnabled)throw new InvalidOperationException("close journal tab");
+            world=World.Create();clock=new Clock();ResetSocietyUi(true);
+            long packId=world.Worn(Gear.Back);
+            long kitId=world.Children(packId).Single(i=>world.Items[i].Kind==Goods.Medkit);
+            world.EnterFactory(true);
+            world.MoveGear(1001,new(packId,0,3));
+            world.Drop(packId);world.ReturnHome();
+            string mass=Kg(packId),ration=KnownLocation(1001);
+            var questions=world.InquiryIds();
+            world.Advance(1080);
+            if(world.Root(1001)!=Gear.Shop || KnownLocation(1001)!=ration || Kg(packId)!=mass ||
+                !world.InquiryIds().SequenceEqual(questions) || !questions.Contains(kitId))
+                throw new InvalidOperationException("unseen transfer changed remote item view");
+            inquiryItem=kitId;
+            AskResident(3,Topic.Lost);
+            if(!world.KnowsSale(kitId) || world.KnowsSale(packId))throw new InvalidOperationException("wrong inquiry target");
+            inquiryItem=packId;
+            AskResident(3,Topic.Lost);
+            if(!world.KnowsSale(packId))throw new InvalidOperationException("second inquiry target");
             GD.Print("PASS society, journal, inquiry, isolation, stall, pause, garden gate, dorm, ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
             GetTree().Quit();
         }

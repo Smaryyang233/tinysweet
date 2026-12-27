@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 namespace TinySweet.Sim;
 
@@ -10,7 +11,11 @@ public static class Saves
         world.Validate();
         return JsonSerializer.SerializeToUtf8Bytes(world,Options);
     }
-    public static string Digest(World world)=>Convert.ToHexString(SHA256.HashData(Encode(world)));
+    public static string Digest(World world)
+    {
+        using var hash=SHA256.Create();
+        return BitConverter.ToString(hash.ComputeHash(Encode(world))).Replace("-","");
+    }
 
     public static void Save(World world,string path)
     {
@@ -26,7 +31,7 @@ public static class Saves
             // A damaged primary must never replace the last good backup.
             bool valid=TryRead(path,out _);
             if(valid) File.Replace(path+".tmp",path,path+".bak");
-            else File.Move(path+".tmp",path,true);
+            else File.Replace(path+".tmp",path,null);
         }
         else File.Move(path+".tmp",path);
     }
@@ -50,11 +55,13 @@ public static class Saves
                 w.Version=3;
                 if(w.Town!=null && w.Town.Book is {Count:0})w.Town.Opening=w.Credits;
             }
-            if(w.Version==3)
+            if(w.Version is 3 or 4)
             {
-                w.ValidateState(3);
+                w.ValidateState(w.Version);
+                w.History.RemoveAll(line=>Regex.IsMatch(line,
+                    @"^第[0-9]+天 [0-9]{2}:[0-9]{2}  (拾荒者带走|旧货商收购|路人带走) .+ #[0-9]+$"));
                 w.UpgradeSociety();
-                w.Version=4;
+                w.Version=5;
             }
             w.Validate();
             result=w;

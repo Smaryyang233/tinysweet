@@ -65,7 +65,7 @@ public sealed class Expedition
     public void Validate()
     {
         if(Number<0 || Contents==null || Contents.Length!=(Number==0?0:6) || (Active && Number==0) ||
-           Contents.Any(x=>!Enum.IsDefined(x)) || Collected is <0 or >63 || (Used & ~Collected)!=0 ||
+           Contents.Any(x=>!Enum.IsDefined(typeof(Goods),x)) || Collected is <0 or >63 || (Used & ~Collected)!=0 ||
            Health is <0 or >100 || Energy is <0 or >100 || Water is <0 or >100 ||
            GuardDirection is not (1 or -1) || GuardX is < -3 or >3 || GuardHealth is <0 or >3 ||
            Magazine is <0 or >8 || Reserve is <0 or >24 || Reload is <0 or >3.1f || Cooldown is <0 or >.3f)
@@ -87,7 +87,11 @@ public sealed partial class World
         var rand=new Random(Seed^(n*7919));
         Goods[] goods=[Goods.Water,Goods.Meal,Goods.Parts,Goods.Tools,(Goods)rand.Next(4),(Goods)rand.Next(4)];
         if(greenhouse)goods=[Goods.Greens,Goods.Greens,Goods.Water,Goods.Greens,Goods.Water,Goods.Meal];
-        if(greenhouse)rand.Shuffle(goods.AsSpan(1));else rand.Shuffle(goods.AsSpan());
+        for(int i=greenhouse?1:0;i<goods.Length-1;i++)
+        {
+            int j=rand.Next(i,goods.Length);
+            (goods[i],goods[j])=(goods[j],goods[i]);
+        }
         Pending=null;
         Raid=new Expedition{Greenhouse=greenhouse,GuardHealth=greenhouse?0:3,Health=Math.Max(1,Raid.Health),Active=true,Number=n,Contents=goods,GuardX=rand.Next(-2,3)};
         Relocate(9);

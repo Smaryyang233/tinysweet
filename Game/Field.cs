@@ -52,7 +52,11 @@ public partial class Main
         T(x,y+h/2+size/3+1,label,size,!enabled?"789093":active?Ink:TextColor,true,w,HorizontalAlignment.Center);
         if(enabled)buttons.Add((bounds,action));
     }
-    string Kg(long id)=>$"{world.Grams(id)/1000f:0.00} kg";
+    string Kg(long id)
+    {
+        int grams=world.KnownLoss(id)?.Weight??world.Grams(id);
+        return grams==0?"重量不详":$"{grams/1000f:0.00} kg";
+    }
     void DrawField()
     {
         if(!world.Carried(chosen))Pick(0);

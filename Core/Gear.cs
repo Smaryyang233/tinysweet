@@ -186,19 +186,28 @@ public sealed partial class World
     {
         if(!Carried(id))return false;
         RelocateItem(id,new(Site,FloorX:PlayerX,FloorZ:PlayerZ,Since:Minutes));
+        BeginLoss(id,Places[id]);
         Log($"放下 {Label(id)} #{id} · {Label(Site)}");
         return true;
     }
-    public int Price(long id)=>10+Grams(id)/100;
     public bool Recover(long id)
     {
         if(!Places.TryGetValue(id,out var p))return false;
-        int cost=p.Parent==Gear.Shop?Price(id):0;
-        if(!NearDrop(id) && (Raid.Active || p.Parent is not (Gear.Stash or Gear.Shop)))return false;
+        int cost=0;
+        if(p.Parent==Gear.Shop)
+        {
+            if(RedemptionPrice(id) is not int price)return false;
+            cost=price;
+        }
+        else if(!NearDrop(id) && (Raid.Active || p.Parent!=Gear.Stash))return false;
         if(Credits<cost || !AutoPlace(id))return false;
         if(cost>0)Record("赎回"+Label(id),-cost);
-        if(Incident==Outcome.None && p.Parent!=Gear.Stash)
-            Witness(Topic.Lost,$"在{Label(p.Parent)}取回 {Label(id)} #{id}",id);
+        if(KnownLoss(id) is Loss l)
+        {
+            CloseLoss(id);
+            if(Incident==Outcome.None)
+                Witness(Topic.Lost,$"在{Label(p.Parent)}取回 {Label(id)} #{id}",id,LostEvent.Recovered,l.Round);
+        }
         Log($"取回 {Label(id)} #{id}");
         return true;
     }
@@ -310,7 +319,7 @@ public sealed partial class World
     {
         if(Breath is <0 or >100 || Hits<0 || (Incident!=Outcome.None && (!Raid.Active || Raid.Health!=0 || Pending!=null)) ||
            Places==null || !Places.ContainsKey(1001) || Wounds==null || Wounds.Length!=6 || Wounds.Any(n=>n<0||n>100) || Credits<0 ||
-           History==null || History.Count>20 || !Enum.IsDefined(Incident) || Raid.Loot==null || Raid.Loot.Length!=6 ||
+           History==null || History.Count>20 || History.Any(string.IsNullOrWhiteSpace) || !Enum.IsDefined(typeof(Outcome),Incident) || Raid.Loot==null || Raid.Loot.Length!=6 ||
            Raid.Loot.Any(id=>id!=0&&!Places.ContainsKey(id)) || Raid.Loot.Where(i=>i!=0).Distinct().Count()!=Raid.Loot.Count(i=>i!=0))
             throw new InvalidDataException("Invalid loadout");
         if(Places.Values.Any(p=>p==null) || Items.Keys.Any(id=>id>=1001 && !Places.ContainsKey(id) && Items[id].Owner<0))

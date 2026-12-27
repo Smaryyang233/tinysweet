@@ -188,6 +188,7 @@ public partial class Main : Node2D
             clock.Tick(world,delta);
             if(!clock.Paused) phase+=delta*Math.Min(3,clock.Speed);
         }
+        world.InspectNearby();
         noticeTime-=delta;
         scene.UpdateScene(world,clock.Paused || weekLeft>0?0:(float)delta,phase,LookEnabled && !clock.Paused && weekLeft==0);
         if(world.Incident!=Outcome.None){details=false;buttons.Clear();SyncPointer();}
@@ -204,7 +205,9 @@ public partial class Main : Node2D
             throw new InvalidDataException();
         intervals.Sort();
         double P(double q)=>Math.Round(intervals[(int)Math.Ceiling(q*intervals.Count)-1],3);
-        var report=new { bench, resolution=GetWindow().Size.ToString(),gpu=RenderingServer.GetVideoAdapterName(),
+        var report=new { bench, executable=System.Environment.ProcessPath,
+            buildVersion=ProjectSettings.GetSetting("application/config/version").AsString(),
+            resolution=GetWindow().Size.ToString(),gpu=RenderingServer.GetVideoAdapterName(),
             frames=intervals.Count, avg=Math.Round(intervals.Average(),3),p50=P(.50),p95=P(.95),max=P(1),
             bytes=new FileInfo(path).Length,digest=Saves.Digest(world),world.Minutes,world.Shifts,world.Transfers };
         File.WriteAllText(Path.Combine(output,bench+"-result.json"),JsonSerializer.Serialize(report));
