@@ -64,7 +64,7 @@ public sealed class Expedition
 
     public void Validate()
     {
-        if(Number<0 || Contents==null || Contents.Length!=(Number==0?0:6) || (Active && Number==0) ||
+        if(Number<0 || Contents==null || Contents.Length!=(Number==0?0:6) || Loot==null || Loot.Length!=6 || (Active && Number==0) ||
            Contents.Any(x=>!Enum.IsDefined(typeof(Goods),x)) || Collected is <0 or >63 || (Used & ~Collected)!=0 ||
            Health is <0 or >100 || Energy is <0 or >100 || Water is <0 or >100 ||
            GuardDirection is not (1 or -1) || GuardX is < -3 or >3 || GuardHealth is <0 or >3 ||

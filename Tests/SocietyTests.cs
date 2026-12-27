@@ -485,6 +485,18 @@ static class SocietyTests
         },"v1 hole in item IDs");
         ExpectFallbackAndResave(j=>j["NextId"]=long.MaxValue,"v1 NextId=long.MaxValue");
         ExpectFallbackAndResave(j=>j["NextId"]=long.MaxValue-5,"v1 near-max NextId");
+        ExpectFallbackAndResave(j=>{
+            j["Raid"]=new JsonObject{
+                ["Number"]=1,["Active"]=true,["Contents"]=new JsonArray(0,1,2,3,0,1),
+                ["Collected"]=1,["Used"]=0,["Loot"]=null
+            };
+        },"v1 corrupt Raid with null Loot");
+        ExpectFallbackAndResave(j=>{
+            j["Raid"]=new JsonObject{
+                ["Number"]=1,["Active"]=true,["Contents"]=new JsonArray(0,1,2,3,0,1),
+                ["Collected"]=1,["Used"]=0,["Loot"]=new JsonArray()
+            };
+        },"v1 corrupt Raid with wrong-length Loot");
     }
 
     static void CheckPhysicalTimestamps(Action<bool,string> check,string slot)
