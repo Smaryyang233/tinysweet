@@ -8,16 +8,23 @@ namespace TinySweet.UnityGame
         [SerializeField] private Transform target;
         [SerializeField] private Vector3 pivotOffset = new Vector3(0f, 1.50f, 0f);
         [SerializeField] private float distance = 5.2f;
-        [SerializeField] private float minDistance = 2.4f;
-        [SerializeField] private float maxDistance = 16.0f;
+        [SerializeField] private float minDistance = 1.8f;
+        [SerializeField] private float maxDistance = 18.0f;
         [SerializeField] private float yaw = 0.0f;
         [SerializeField] private float pitch = 16.0f;
-        [SerializeField] private float minPitch = -10.0f;
-        [SerializeField] private float maxPitch = 65.0f;
-        [SerializeField] private float mouseSensitivity = 0.22f;
+        [SerializeField] private float minPitch = -15.0f;
+        [SerializeField] private float maxPitch = 68.0f;
+        [SerializeField] private float mouseSensitivity = 0.18f;
         [SerializeField] private float keyYawSpeed = 90.0f;
-        [SerializeField] private float zoomSpeed = 0.75f;
-        [SerializeField] private float followSmooth = 14.0f;
+        [SerializeField] private float zoomStep = 1.15f;
+        [SerializeField] private float zoomSmooth = 12.0f;
+        [SerializeField] private float followSmooth = 16.0f;
+        [SerializeField] private bool freeMouseLook = true;
+        [SerializeField] private float nearFov = 52.0f;
+        [SerializeField] private float farFov = 66.0f;
+
+        private float _targetDistance;
+        private Camera _cam;
 
         public Transform Target => target;
         public float Yaw => yaw;
@@ -27,7 +34,14 @@ namespace TinySweet.UnityGame
         public void Configure(Transform followTarget)
         {
             target = followTarget;
+            _targetDistance = distance;
             SnapToTarget();
+        }
+
+        private void Awake()
+        {
+            _targetDistance = distance;
+            _cam = GetComponent<Camera>();
         }
 
         private void Start()
@@ -41,6 +55,12 @@ namespace TinySweet.UnityGame
                 }
             }
 
+            if (freeMouseLook && !Application.isBatchMode)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+
             SnapToTarget();
         }
 
@@ -52,10 +72,29 @@ namespace TinySweet.UnityGame
             }
 
             float dt = Time.deltaTime;
+            var keyboard = Keyboard.current;
             var mouse = Mouse.current;
+
+            // Allow Alt to release cursor temporarily, left-click on game view to re-lock
+            if (freeMouseLook && !Application.isBatchMode && mouse != null)
+            {
+                bool altHeld = keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed);
+                if (altHeld && Cursor.lockState == CursorLockMode.Locked)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+                else if (!altHeld && Cursor.lockState != CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+            }
+
             if (mouse != null)
             {
-                if (mouse.rightButton.isPressed)
+                bool canLook = (freeMouseLook && Cursor.lockState == CursorLockMode.Locked) || mouse.rightButton.isPressed;
+                if (canLook)
                 {
                     Vector2 delta = mouse.delta.ReadValue();
                     yaw += delta.x * mouseSensitivity;
@@ -65,15 +104,29 @@ namespace TinySweet.UnityGame
                 float scrollY = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(scrollY) > 0.01f)
                 {
-                    distance = Mathf.Clamp(distance - Mathf.Sign(scrollY) * zoomSpeed, minDistance, maxDistance);
+                    _targetDistance = Mathf.Clamp(_targetDistance - Mathf.Sign(scrollY) * zoomStep, minDistance, maxDistance);
                 }
             }
 
-            var keyboard = Keyboard.current;
             if (keyboard != null)
             {
                 if (keyboard.qKey.isPressed) yaw -= keyYawSpeed * dt;
                 if (keyboard.rKey.isPressed) yaw += keyYawSpeed * dt;
+                if (keyboard.vKey.wasPressedThisFrame)
+                {
+                    _targetDistance = 5.2f;
+                    pitch = 16.0f;
+                    yaw = target.eulerAngles.y;
+                }
+            }
+
+            float zoomT = 1f - Mathf.Exp(-zoomSmooth * Mathf.Max(0.0001f, dt));
+            distance = Mathf.Lerp(distance, _targetDistance, zoomT);
+
+            if (_cam != null)
+            {
+                float ratio = Mathf.InverseLerp(minDistance, maxDistance, distance);
+                _cam.fieldOfView = Mathf.Lerp(nearFov, farFov, ratio);
             }
 
             UpdateCameraTransform(dt, false);
