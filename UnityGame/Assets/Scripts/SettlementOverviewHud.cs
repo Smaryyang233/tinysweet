@@ -9,9 +9,11 @@ namespace TinySweet.UnityGame
     public sealed class SettlementOverviewHud : MonoBehaviour
     {
         [SerializeField] private SocietyRuntime runtime;
+        [SerializeField] private ThirdPersonController playerController;
         [SerializeField] private bool showAllSettlements = true;
 
         private Font _uiFont;
+        private bool _ownsUiFont;
         private GUIStyle _boxStyle;
         private GUIStyle _headerStyle;
         private GUIStyle _bodyStyle;
@@ -20,9 +22,12 @@ namespace TinySweet.UnityGame
         private Vector2 _listScroll;
         private bool _stylesReady;
 
-        public void Configure(SocietyRuntime societyRuntime)
+        public bool HasOwnedDynamicFont => _ownsUiFont && _uiFont != null;
+
+        public void Configure(SocietyRuntime societyRuntime, ThirdPersonController controller = null)
         {
             runtime = societyRuntime;
+            playerController = controller;
         }
 
         private void Start()
@@ -33,6 +38,23 @@ namespace TinySweet.UnityGame
                     ? SocietyRuntime.Current
                     : FindFirstObjectByType<SocietyRuntime>();
             }
+
+            if (playerController == null)
+            {
+                playerController = FindFirstObjectByType<ThirdPersonController>();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_ownsUiFont && _uiFont != null)
+            {
+                Destroy(_uiFont);
+            }
+
+            _uiFont = null;
+            _ownsUiFont = false;
+            _stylesReady = false;
         }
 
         private void Update()
@@ -69,29 +91,39 @@ namespace TinySweet.UnityGame
             string pipelineName = GraphicsSettings.currentRenderPipeline != null
                 ? GraphicsSettings.currentRenderPipeline.name
                 : "Built-in (None)";
+            string streamStatus = runtime.Streamer != null
+                ? runtime.Streamer.GetLoadedSummaryText()
+                : "未挂载流式器";
+            string stance = playerController == null
+                ? "未知"
+                : playerController.IsCrouching
+                    ? "潜行"
+                    : playerController.IsSprinting
+                        ? "奔跑"
+                        : "步行/站立";
 
             // Top summary bar
-            GUILayout.BeginArea(new Rect(14, 12, Screen.width - 28, 66), _boxStyle);
+            GUILayout.BeginArea(new Rect(14, 12, Screen.width - 28, 70), _boxStyle);
             string timeText = $"第 {world.Day} 天 {world.Time / 60:00}:{world.Time % 60:00}";
             string nearbyText = runtime.NearbySettlementIndex >= 0 && active != null
-                ? $"附近聚落: [{active.Index:00}] {active.Name} ({active.ResidentCount}人, {runtime.NearestMarkerDistance:0.0}m)"
+                ? $"当前区域: [{active.Index:00}] {active.Name} ({active.ResidentCount}人)"
                 : active != null
-                    ? $"已选聚落: [{active.Index:00}] {active.Name} ({active.ResidentCount}人) | 靠近光柱自动高亮"
-                    : "靠近任意聚落光柱查看详情";
+                    ? $"已选聚落: [{active.Index:00}] {active.Name} ({active.ResidentCount}人)"
+                    : "荒原巡行中";
             GUILayout.Label(
-                $"TinySweet v0.5 (Unity 6 URP 3D)  |  {timeText}  |  总人口: {world.People.Length}  |  管线: {pipelineName}  |  {nearbyText}",
+                $"TinySweet v0.6 (Unity 6 URP 废土)  |  {timeText}  |  总人口: {world.People.Length}  |  姿态: {stance}  |  流式场景: {streamStatus}  |  {nearbyText}",
                 _headerStyle);
             GUILayout.Label(
-                "操作: WASD/方向键 移动  |  Shift 冲刺  |  鼠标右键拖拽 或 Q/E 旋转视角  |  滚轮 缩放  |  Tab 展开/收起12聚落  |  T 推进10分钟 (Shift+T +60分钟)",
+                $"管线: {pipelineName}  |  WASD 移动 · Shift 奔跑 · C/Ctrl 潜行 · 右键/QE 旋转视角 · 滚轮 缩放 · Tab 12聚落 · T/Shift+T 推进时间",
                 _bodyStyle);
             GUILayout.EndArea();
 
             // Left panel: All 12 settlements overview
             if (showAllSettlements && runtime.Summaries != null && runtime.Summaries.Length > 0)
             {
-                float panelHeight = Mathf.Min(Screen.height - 104, 490);
-                GUILayout.BeginArea(new Rect(14, 88, 455, panelHeight), _boxStyle);
-                GUILayout.Label($"全部 12 聚落概览 (共 {world.People.Length} 名居民，点击可切换查看)", _headerStyle);
+                float panelHeight = Mathf.Min(Screen.height - 108, 490);
+                GUILayout.BeginArea(new Rect(14, 92, 470, panelHeight), _boxStyle);
+                GUILayout.Label($"全部 12 聚落坐标与概览 (共 {world.People.Length} 名居民，点击可切换查看)", _headerStyle);
                 _listScroll = GUILayout.BeginScrollView(_listScroll, false, false);
 
                 for (int i = 0; i < runtime.Summaries.Length; i++)
@@ -99,8 +131,10 @@ namespace TinySweet.UnityGame
                     var s = runtime.Summaries[i];
                     bool isNearby = i == runtime.NearbySettlementIndex;
                     bool isSelected = i == runtime.SelectedSettlementIndex;
+                    bool isLoaded = runtime.Streamer != null && runtime.Streamer.IsSettlementLoaded(i);
                     string prefix = isNearby ? "★" : isSelected ? "▶" : "  ";
-                    string label = $"{prefix} [{s.Index:00}] {s.Name}  ({s.ResidentCount,3}人)  |  {s.SampleSummary}";
+                    string loadedTag = isLoaded ? "[已加载]" : "";
+                    string label = $"{prefix} [{s.Index:00}] {s.Name}{loadedTag} ({s.ResidentCount,3}人) · {s.RegionTag}";
                     if (GUILayout.Button(label, (isNearby || isSelected) ? _activeButtonStyle : _buttonStyle))
                     {
                         runtime.SelectSettlement(i);
@@ -115,12 +149,12 @@ namespace TinySweet.UnityGame
             if (active != null)
             {
                 float rightWidth = 370;
-                float rightX = Mathf.Max(480, Screen.width - rightWidth - 14);
-                float rightHeight = Mathf.Min(Screen.height - 104, 420);
-                GUILayout.BeginArea(new Rect(rightX, 88, rightWidth, rightHeight), _boxStyle);
-                string badge = runtime.NearbySettlementIndex == active.Index ? "【当前附近】" : "【当前选中】";
-                GUILayout.Label($"{badge} [{active.Index:00}] {active.Name}", _headerStyle);
-                GUILayout.Label($"居民人数: {active.ResidentCount} / {world.People.Length}", _bodyStyle);
+                float rightX = Mathf.Max(494, Screen.width - rightWidth - 14);
+                float rightHeight = Mathf.Min(Screen.height - 108, 430);
+                GUILayout.BeginArea(new Rect(rightX, 92, rightWidth, rightHeight), _boxStyle);
+                string badge = runtime.NearbySettlementIndex == active.Index ? "【当前所在】" : "【当前选中】";
+                GUILayout.Label($"{badge} [{active.Index:00}] {active.Name} ({active.RegionTag})", _headerStyle);
+                GUILayout.Label($"世界坐标: ({active.WorldPosition.x:0}, {active.WorldPosition.z:0})m  |  居民: {active.ResidentCount} / {world.People.Length}", _bodyStyle);
                 GUILayout.Label($"街区: {active.Districts}", _bodyStyle);
                 GUILayout.Label(
                     $"当前活动: 工作 {active.Working} · 市集 {active.Market} · 进餐 {active.Eating} · 休息 {active.Resting} · 睡眠 {active.Sleeping}",
@@ -161,10 +195,12 @@ namespace TinySweet.UnityGame
                 _uiFont = Font.CreateDynamicFontFromOSFont(
                     new[] { "Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "DengXian", "Arial Unicode MS" },
                     14);
+                _ownsUiFont = _uiFont != null;
             }
             catch (Exception)
             {
                 _uiFont = null;
+                _ownsUiFont = false;
             }
 
             Font font = _uiFont != null ? _uiFont : GUI.skin.font;
@@ -181,7 +217,7 @@ namespace TinySweet.UnityGame
                 fontStyle = FontStyle.Bold,
                 wordWrap = true
             };
-            _headerStyle.normal.textColor = new Color(0.95f, 0.97f, 1f, 1f);
+            _headerStyle.normal.textColor = new Color(0.92f, 0.91f, 0.88f, 1f);
 
             _bodyStyle = new GUIStyle(GUI.skin.label)
             {
@@ -189,7 +225,7 @@ namespace TinySweet.UnityGame
                 fontSize = 13,
                 wordWrap = true
             };
-            _bodyStyle.normal.textColor = new Color(0.86f, 0.91f, 0.96f, 1f);
+            _bodyStyle.normal.textColor = new Color(0.80f, 0.82f, 0.80f, 1f);
 
             _buttonStyle = new GUIStyle(GUI.skin.button)
             {
@@ -203,7 +239,7 @@ namespace TinySweet.UnityGame
             {
                 fontStyle = FontStyle.Bold
             };
-            _activeButtonStyle.normal.textColor = new Color(1f, 0.92f, 0.45f, 1f);
+            _activeButtonStyle.normal.textColor = new Color(0.92f, 0.76f, 0.42f, 1f);
 
             _stylesReady = true;
         }

@@ -6,7 +6,10 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Scenes/WorldMap_Master.unity
+    guid: b6d502383319be14a80f9a08bd35d0b0
+  - enabled: 1
+    path: Assets/Scenes/Settlements/Settlement_00_Shelter07.unity
+    guid: 7796c50098ed3cf4b85ab43c6540c43d
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

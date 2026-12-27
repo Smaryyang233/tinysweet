@@ -11,6 +11,8 @@ namespace TinySweet.UnityGame
     {
         public int Index;
         public string Name;
+        public string RegionTag;
+        public Vector3 WorldPosition;
         public int ResidentCount;
         public string Districts;
         public string SampleSummary;
@@ -27,8 +29,9 @@ namespace TinySweet.UnityGame
         public static SocietyRuntime Current { get; private set; }
 
         [SerializeField] private int worldSeed = 7301;
-        [SerializeField] private float markerInteractRadius = 5.0f;
+        [SerializeField] private float markerInteractRadius = 24.0f;
         [SerializeField] private Transform playerTransform;
+        [SerializeField] private SettlementStreamer streamer;
         [SerializeField] private SettlementMarker[] markers = Array.Empty<SettlementMarker>();
 
         public World World { get; private set; }
@@ -38,13 +41,19 @@ namespace TinySweet.UnityGame
         public int SelectedSettlementIndex { get; private set; } = 0;
 
         public SettlementMarker[] Markers => markers;
+        public SettlementStreamer Streamer => streamer;
         public Transform PlayerTransform => playerTransform;
 
-        public void Configure(Transform player, SettlementMarker[] sceneMarkers, int seed = 7301)
+        public void Configure(
+            Transform player,
+            SettlementMarker[] sceneMarkers,
+            int seed = 7301,
+            SettlementStreamer sceneStreamer = null)
         {
             playerTransform = player;
             markers = sceneMarkers ?? Array.Empty<SettlementMarker>();
             worldSeed = seed;
+            streamer = sceneStreamer;
         }
 
         private void Awake()
@@ -64,6 +73,15 @@ namespace TinySweet.UnityGame
                 }
             }
 
+            if (streamer == null)
+            {
+                streamer = GetComponent<SettlementStreamer>();
+                if (streamer == null)
+                {
+                    streamer = FindFirstObjectByType<SettlementStreamer>();
+                }
+            }
+
             if (markers == null || markers.Length == 0)
             {
                 markers = FindObjectsByType<SettlementMarker>(FindObjectsSortMode.None)
@@ -72,6 +90,14 @@ namespace TinySweet.UnityGame
             }
 
             UpdateProximity();
+        }
+
+        private void OnDestroy()
+        {
+            if (Current == this)
+            {
+                Current = null;
+            }
         }
 
         private void Update()
@@ -128,28 +154,36 @@ namespace TinySweet.UnityGame
             NearbySettlementIndex = -1;
             NearestMarkerDistance = float.PositiveInfinity;
 
-            if (playerTransform != null && markers != null && markers.Length > 0)
+            if (playerTransform != null)
             {
                 Vector3 playerPos = playerTransform.position;
                 int closestIndex = -1;
                 float bestSq = float.PositiveInfinity;
 
-                for (int i = 0; i < markers.Length; i++)
+                if (markers != null && markers.Length > 0)
                 {
-                    var marker = markers[i];
-                    if (marker == null)
+                    for (int i = 0; i < markers.Length; i++)
                     {
-                        continue;
-                    }
+                        var marker = markers[i];
+                        if (marker == null)
+                        {
+                            continue;
+                        }
 
-                    Vector3 delta = marker.transform.position - playerPos;
-                    delta.y = 0f;
-                    float distSq = delta.sqrMagnitude;
-                    if (distSq < bestSq)
-                    {
-                        bestSq = distSq;
-                        closestIndex = marker.SettlementIndex;
+                        Vector3 delta = marker.transform.position - playerPos;
+                        delta.y = 0f;
+                        float distSq = delta.sqrMagnitude;
+                        if (distSq < bestSq)
+                        {
+                            bestSq = distSq;
+                            closestIndex = marker.SettlementIndex;
+                        }
                     }
+                }
+                else
+                {
+                    closestIndex = WorldMapCatalog.FindNearest(playerPos, out float dist);
+                    bestSq = dist * dist;
                 }
 
                 if (closestIndex >= 0)
@@ -213,10 +247,13 @@ namespace TinySweet.UnityGame
 
             for (int t = 0; t < townCount; t++)
             {
+                SettlementLocation loc = WorldMapCatalog.GetSettlement(t);
                 list[t] = new SettlementSummary
                 {
                     Index = t,
-                    Name = World.SettlementNames[t]
+                    Name = World.SettlementNames[t],
+                    RegionTag = loc.RegionTag,
+                    WorldPosition = loc.WorldPosition
                 };
                 districtSets[t] = new HashSet<string>(StringComparer.Ordinal);
             }

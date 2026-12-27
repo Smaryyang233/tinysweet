@@ -6,9 +6,10 @@ namespace TinySweet.UnityGame
     {
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         [SerializeField] private int settlementIndex;
-        [SerializeField] private Color accentColor = new Color(0.25f, 0.72f, 0.85f, 1f);
+        [SerializeField] private Color accentColor = new Color(0.58f, 0.44f, 0.26f, 1f);
         [SerializeField] private Renderer beaconRenderer;
         [SerializeField] private Transform beaconTransform;
         [SerializeField] private Renderer ringRenderer;
@@ -47,10 +48,10 @@ namespace TinySweet.UnityGame
 
             if (_isNearby || _isSelected)
             {
-                float pulse = 1f + (_isNearby ? 0.14f : 0.06f) * Mathf.Sin(Time.time * 4.2f);
+                float pulse = 1f + (_isNearby ? 0.06f : 0.03f) * Mathf.Sin(Time.time * 2.4f);
                 beaconTransform.localScale = new Vector3(
                     _baseBeaconScale.x * pulse,
-                    _baseBeaconScale.y * (_isNearby ? 1.22f : 1.08f),
+                    _baseBeaconScale.y * (_isNearby ? 1.08f : 1.03f),
                     _baseBeaconScale.z * pulse);
             }
             else
@@ -93,31 +94,38 @@ namespace TinySweet.UnityGame
 
         private void ApplyVisuals(bool nearby, bool selected)
         {
-            Color beaconColor = nearby
-                ? Color.Lerp(accentColor, Color.white, 0.45f)
+            Color lampColor = nearby
+                ? Color.Lerp(accentColor, new Color(0.95f, 0.72f, 0.36f, 1f), 0.55f)
                 : selected
-                    ? Color.Lerp(accentColor, Color.white, 0.22f)
-                    : accentColor;
+                    ? Color.Lerp(accentColor, new Color(0.84f, 0.70f, 0.48f, 1f), 0.30f)
+                    : Color.Lerp(accentColor, new Color(0.24f, 0.25f, 0.26f, 1f), 0.35f);
 
-            Color ringColor = nearby
-                ? new Color(1f, 0.88f, 0.35f, 1f)
+            Color emission = nearby
+                ? lampColor * 1.4f
                 : selected
-                    ? Color.Lerp(accentColor, Color.white, 0.35f)
-                    : Color.Lerp(accentColor, new Color(0.18f, 0.2f, 0.24f, 1f), 0.55f);
+                    ? lampColor * 0.75f
+                    : lampColor * 0.25f;
+
+            Color trimColor = nearby
+                ? new Color(0.68f, 0.54f, 0.30f, 1f)
+                : selected
+                    ? Color.Lerp(accentColor, new Color(0.45f, 0.44f, 0.42f, 1f), 0.45f)
+                    : new Color(0.28f, 0.29f, 0.30f, 1f);
 
             if (beaconRenderer != null)
             {
                 beaconRenderer.GetPropertyBlock(_beaconProps);
-                _beaconProps.SetColor(BaseColorId, beaconColor);
-                _beaconProps.SetColor(ColorId, beaconColor);
+                _beaconProps.SetColor(BaseColorId, lampColor);
+                _beaconProps.SetColor(ColorId, lampColor);
+                _beaconProps.SetColor(EmissionColorId, emission);
                 beaconRenderer.SetPropertyBlock(_beaconProps);
             }
 
             if (ringRenderer != null)
             {
                 ringRenderer.GetPropertyBlock(_ringProps);
-                _ringProps.SetColor(BaseColorId, ringColor);
-                _ringProps.SetColor(ColorId, ringColor);
+                _ringProps.SetColor(BaseColorId, trimColor);
+                _ringProps.SetColor(ColorId, trimColor);
                 ringRenderer.SetPropertyBlock(_ringProps);
             }
         }

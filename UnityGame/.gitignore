@@ -6,6 +6,10 @@
 /Recordings/
 /*.csproj
 /*.sln*
+/.vsconfig
 /Assets/Plugins/*.dll
 /Assets/Plugins/*.dll.meta
 /Assets/Plugins/*.pdb
+/Assets/Plugins/TinySweetCore/*.dll
+/Assets/Plugins/TinySweetCore/*.dll.meta
+/Assets/Plugins/TinySweetCore/*.pdb

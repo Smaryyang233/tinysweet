@@ -6,17 +6,17 @@ namespace TinySweet.UnityGame
     public sealed class ThirdPersonCamera : MonoBehaviour
     {
         [SerializeField] private Transform target;
-        [SerializeField] private Vector3 pivotOffset = new Vector3(0f, 1.55f, 0f);
-        [SerializeField] private float distance = 9.0f;
-        [SerializeField] private float minDistance = 4.0f;
-        [SerializeField] private float maxDistance = 18.0f;
+        [SerializeField] private Vector3 pivotOffset = new Vector3(0f, 1.50f, 0f);
+        [SerializeField] private float distance = 5.2f;
+        [SerializeField] private float minDistance = 2.4f;
+        [SerializeField] private float maxDistance = 16.0f;
         [SerializeField] private float yaw = 0.0f;
-        [SerializeField] private float pitch = 24.0f;
-        [SerializeField] private float minPitch = -5.0f;
+        [SerializeField] private float pitch = 16.0f;
+        [SerializeField] private float minPitch = -10.0f;
         [SerializeField] private float maxPitch = 65.0f;
         [SerializeField] private float mouseSensitivity = 0.22f;
         [SerializeField] private float keyYawSpeed = 90.0f;
-        [SerializeField] private float zoomSpeed = 0.8f;
+        [SerializeField] private float zoomSpeed = 0.75f;
         [SerializeField] private float followSmooth = 14.0f;
 
         public Transform Target => target;
