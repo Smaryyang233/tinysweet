@@ -1,4 +1,5 @@
 using TinySweet.Sim;
+using System.Text.Json.Nodes;
 
 void Check(bool ok,string name)
 {
@@ -34,6 +35,7 @@ try
     Check(complete.Day==8 && complete.Time==420 && complete.Shifts==994*14+6*7-3 && complete.Transfers>0 &&
           complete.People.Length==1000 && complete.Items.Count==initial,"seven days, 1000 residents");
     Check(Saves.Digest(complete)==Saves.Digest(resumed),"continuous vs reloaded, different step sizes");
+    CheckSociety(complete);
     Saves.Save(complete,slot);
     File.WriteAllText(slot,"{");
     var recovered=Saves.Load(slot,out backup);
@@ -95,8 +97,12 @@ try
         w.Places[bandage].Parent==kit && w.Wounds[3]>0,"drop interrupts access after reload");
     w.ReturnHome(); w.EnterFactory();
     Check(w.NearDrop(bag) && w.Places[kit].Parent==bag,"new caches preserve dropped gear");
+    var beforeRemoval=w.Journal.ToArray();
     w.ReturnHome(); w.Advance(360);
     Check(w.Root(bandage)==Gear.Scavenger && w.Root(box)==Gear.Factory,"scavenger only takes medkit");
+    int finder=w.People.First(p=>p.Id>6 && w.Profile(p.Id).Occupation=="拾荒者").Id;
+    Check(w.Journal.SequenceEqual(beforeRemoval) && w.Ask(finder,Topic.Lost,bag)==null &&
+        w.Ask(finder,Topic.Lost,kit)?.ItemId==kit,"removal of nested kit does not imply removal of pack");
     w.Advance(720);
     Saves.Save(w,slot);
     w=Saves.Load(slot,out _);
@@ -153,6 +159,8 @@ try
         for(int n=0;n<12 && site.Incident==Outcome.None;n++)
             if(site.Raid.Tick(2,false,true))site.ReceiveHit(n%6);
         outcomes.Add(site.Incident);
+        if(site.Incident==Outcome.Stranger && (site.Journal.Count!=0 || site.History.Any(s=>s.Contains("带走"))))
+            throw new Exception("Unconscious player witnessed a stranger taking gear");
         site.Validate();
         if(site.Incident==Outcome.Captured && seed%2==0)
         {
@@ -232,22 +240,26 @@ try
     Check(stall.Trade(Deal.Parts)!="" && stall.Credits==balance && stall.Have(Goods.Parts)==3,"finite stock and rejected transactions");
     Do(stall,Deal.Repair);
     Check(stall.Trade(Deal.Repair)!="" && stall.Have(Goods.Parts)==2,"repair cannot pay twice");
-    var old03=System.Text.Json.Nodes.JsonNode.Parse(Saves.Encode(stall))!.AsObject();
-    old03["Version"]=2;old03.Remove("Town");
+    CheckNews(slot);
+    var old03=Legacy(stall,2);
     File.WriteAllText(slot,old03.ToJsonString());
     var imported=Saves.Load(slot,out backup);
-    Check(!backup && imported.Version==3 && imported.TodayNet==0 && imported.Have(Goods.Parts)==2,"v0.3 migration retains money and items");
+    Check(!backup && imported.Version==4 && imported.TodayNet==0 && imported.Credits==stall.Credits &&
+        imported.Have(Goods.Parts)==2 && imported.Journal.Count==0 && imported.Relations(1000).Length>0,"v0.3 migration retains money and items");
     // Exercise pre-expedition JSON without ever writing into the source slot.
-    var legacy=System.Text.Json.Nodes.JsonNode.Parse(Saves.Encode(complete))!.AsObject();
+    var fresh=World.Create();
+    var legacy=Legacy(fresh,1);
     foreach(var key in new[]{"Raid","Height","Crouched","Grounded","VerticalSpeed"}) legacy.Remove(key);
-    legacy["Version"]=1;legacy["NextId"]=1002;
+    legacy["NextId"]=1002;
     legacy.Remove("Places");
     for(int n=1002;n<=initial;n++)legacy["Items"]!.AsObject().Remove(n.ToString());
     File.WriteAllText(slot,legacy.ToJsonString());
-    Check(Saves.Digest(Saves.Load(slot,out backup))==Saves.Digest(complete) && !backup,"v0.1 field defaults");
+    Check(Saves.Digest(Saves.Load(slot,out backup))==Saves.Digest(fresh) && !backup,"v0.1 field defaults and seeded society");
+    CheckUpgrade(slot);
     if(args is ["--legacy" or "--site",var source])
     {
         var prior=Saves.Load(source,out backup);
+        Check(prior.Version==4 && prior.Profile(1).Name=="林岚" && prior.Relations(1000).Length>0,"archived society migration");
         if(args[0]=="--site")
             Check(!backup && prior.Raid.Active && prior.Gathered==1 && prior.Items.Count==initial+1,"import v0.2 loaded cache");
         else Check(!backup && !prior.Raid.Active && prior.Grounded && prior.Items.Count>=initial,"import archived world");
@@ -258,3 +270,135 @@ try
 }
 catch(Exception ex){Console.Error.WriteLine(ex);Environment.ExitCode=1;}
 finally { dir.Delete(true); }
+
+void CheckSociety(World fast)
+{
+    var minute=World.Create();
+    var ten=World.Create();
+    var other=World.Create(113);
+    var ids=Enumerable.Range(1,1000).ToArray();
+    var start=ids.Select(minute.Profile).ToArray();
+    Check(World.Population==1000 && start.Take(6).Select(p=>(p.Name,p.Occupation))
+        .SequenceEqual(World.Neighbors.Select(n=>(n.Name,n.Job))) &&
+        start.Select(p=>p.Name).Distinct().Count()==1000 && start.All(p=>p.Cash>0 &&
+        new[]{p.Name,p.Occupation,p.Settlement,p.District,p.Personality,p.Goal}.All(s=>s.Length>0) &&
+        minute.Relations(p.Id).Length>0 && minute.Relations(p.Id).All(b=>b.Id!=p.Id && b.Name==minute.Profile(b.Id).Name)),
+        "1000 complete profiles, street contacts and original six neighbors");
+    Check(start.SequenceEqual(ids.Select(ten.Profile)) && Saves.Digest(minute)==Saves.Digest(ten) &&
+        ids.Skip(6).Any(i=>minute.Profile(i).Name!=other.Profile(i).Name && !minute.Relations(i).SequenceEqual(other.Relations(i))),
+        "seeded profiles and relationships");
+    Check(start.Skip(6).Any(p=>fast.Profile(p.Id).Moves>0 && fast.Profile(p.Id).Settlement!=p.Settlement) &&
+        ids.Take(6).All(i=>fast.Profile(i).Moves==0),"distant moves change home while local neighbors stay");
+    Check(ids.Skip(6).All(i=>fast.Profile(i).Workdays==7) &&
+        ids.Sum(i=>fast.Profile(i).Cash)==start.Sum(p=>p.Cash)+7*minute.People.Skip(6).Sum(p=>12+p.Job),
+        "daily wages and conserved trade payments");
+    Check(ids.Skip(6).Sum(i=>fast.Profile(i).Trades)==2*fast.Transfers &&
+        ids.Skip(6).Any(i=>fast.Items[i].Owner!=i && fast.Profile(i).Trades>0 &&
+            !fast.Relations(i).SequenceEqual(minute.Relations(i))),"trade changes ownership and relationships");
+    for(int i=0;i<World.Week;i++)minute.Advance(1);
+    for(int i=0;i<World.Week;i+=10)ten.Advance(10);
+    Check(Saves.Encode(minute).SequenceEqual(Saves.Encode(ten)) && Saves.Encode(ten).SequenceEqual(Saves.Encode(fast)) &&
+        Saves.Digest(minute)==Saves.Digest(fast) && Saves.Digest(ten)==Saves.Digest(fast),
+        "seven days byte-identical and digest-identical at 1, 10 and 10080 minute steps");
+    Check(minute.Journal.Count==0 && minute.Ask(6,Topic.Distant) is {Evidence:Evidence.Reported,SourceId:6},
+        "distant news reaches the market but requires a conversation");
+}
+
+void CheckNews(string slot)
+{
+    var w=World.Create();
+    long gun=w.Worn(Gear.Holster);
+    w.EnterFactory();
+    w.Drop(gun);
+    w.ReturnHome();
+    w.Advance(315);
+    Check(w.Root(gun)==Gear.Scavenger && w.Ask(6,Topic.Lost,gun)==null && w.Journal.Count==0 &&
+        !w.History.Any(s=>s.Contains("带走")),"unseen removal stays private, no instant rumor");
+    w.Advance(59);
+    Check(w.Ask(6,Topic.Lost)==null && w.Journal.Count==0,"no rumor before contact");
+    w.Advance(1);
+    Check(w.Ask(1,Topic.Lost,gun)==null && w.Ask(6,Topic.Lost,gun+1)==null && w.Journal.Count==0,
+        "no same-tick gossip chain or unrelated item hint");
+    var first=w.Ask(6,Topic.Lost,gun)!;
+    Check(first is {Evidence:Evidence.Reported,SourceId:6,Source:"陈叔",Happened:780,Learned:840} &&
+        first.ItemId==gun && first.Text.Contains("拾荒者") && w.Ask(6,Topic.Lost)==first && w.Journal.Count==1,
+        "informed resident gives a dated, deduplicated report");
+    Saves.Save(w,slot);
+    var branch=Saves.Load(slot,out _);
+    for(int i=0;i<300;i++)branch.Advance(1);
+    w.Advance(300);
+    Check(w.Root(gun)==Gear.Shop && w.Journal.Single()==first && !first.Text.Contains("旧货商") &&
+        !w.History.Any(s=>s.Contains("收购")) && Saves.Digest(branch)==Saves.Digest(w),
+        "resale cannot rewrite a report, even across reload");
+    Check(w.Ask(1,Topic.Lost,gun)?.Text==first.Text && w.Ask(3,Topic.Lost,gun)?.Text.Contains("旧货商")==true &&
+        w.Journal.Last()==first,"neighbor still recalls earlier news while the shop witness knows the sale");
+    var bulletin=w.SyncBulletin();
+    Check(w.SyncBulletin()==bulletin && bulletin.Evidence==Evidence.Reported && bulletin.Source=="市集公告" &&
+        bulletin.Text==w.Bulletin && w.Ask(2,Topic.Market)?.Text==w.Bulletin &&
+        w.Journal.Count(n=>n.Topic==Topic.Market)==2,"explicit bulletin sync and market conversation");
+    Check(w.Recover(gun) && w.Journal[0] is {Evidence:Evidence.Witnessed,SourceId:0} &&
+        w.Journal[0].ItemId==gun && w.Journal.Last()==first,"repurchase records direct experience separately");
+    Saves.Save(w,slot);
+    Check(Saves.Load(slot,out _).Journal.SequenceEqual(w.Journal),"journal snapshots survive save and load");
+
+    var unseen=World.Create();
+    unseen.EnterFactory(true);unseen.Drop(gun);unseen.ReturnHome();
+    unseen.Advance(720);
+    Check(unseen.Root(gun)==Gear.Shop && unseen.Journal.Count==0 && unseen.SyncBulletin().Topic==Topic.Market &&
+        unseen.Journal.All(n=>n.ItemId==0 && !n.Text.Contains("旧货商")) && unseen.Ask(3,Topic.Lost,gun)?.ItemId==gun,
+        "unseen resale remains private even after reading the bulletin");
+    var seen=World.Create();
+    seen.EnterFactory();seen.Drop(gun);seen.PlayerX+=3;
+    seen.Advance(360);
+    Check(seen.Journal.Single() is {Evidence:Evidence.Witnessed,Happened:780,Learned:780} &&
+        seen.Journal[0].ItemId==gun,"nearby conscious player witnesses removal");
+    var market=World.Create();
+    var early=market.SyncBulletin();
+    market.Advance(60);
+    var prior=market.Relations(2);
+    Check(market.Trade(Deal.Help)=="" && !prior.SequenceEqual(market.Relations(2)) &&
+        market.Journal.Single()==early && market.Ask(4,Topic.Market)?.Text==market.Bulletin &&
+        market.SyncBulletin().Text!=early.Text,"local help strengthens contacts, bulletin changes require explicit refresh");
+}
+
+JsonObject Legacy(World w,int version)
+{
+    var json=JsonNode.Parse(Saves.Encode(w))!.AsObject();
+    json["Version"]=version;
+    json.Remove("Journal");
+    if(version<3)json.Remove("Town");
+    foreach(var person in json["People"]!.AsArray())
+    {
+        var p=person!.AsObject();
+        foreach(var key in p.Select(pair=>pair.Key).Except(["Id","Home","Job","Hunger","State"]).ToArray())p.Remove(key);
+    }
+    return json;
+}
+
+void CheckUpgrade(string slot)
+{
+    var old=World.Create(19);
+    old.Advance(60);
+    old.Trade(Deal.Help);
+    old.Trade(Deal.Parts);
+    old.EnterFactory(true);
+    old.Pickup(0);
+    long gun=old.Worn(Gear.Holster);
+    old.Drop(gun);
+    old.PlayerX+=10;
+    old.Advance(725); // The 08:45 drop is first processed at 14:50 and resold at 20:50.
+    File.WriteAllText(slot,Legacy(old,3).ToJsonString());
+    var loaded=Saves.Load(slot,out bool backup);
+    Check(!backup && loaded.Version==4 && loaded.Minutes==old.Minutes && loaded.Town.Book.SequenceEqual(old.Town.Book) &&
+        loaded.Relations(2).SequenceEqual(old.Relations(2)) && loaded.Town.Trusted &&
+        loaded.Town.Parts==old.Town.Parts && loaded.Credits==old.Credits && loaded.Raid.Greenhouse && loaded.Raid.Active &&
+        loaded.Gathered==1 && loaded.Root(gun)==Gear.Shop && loaded.Journal.Count==0 &&
+        Saves.Digest(loaded)==Saves.Digest(Saves.Load(slot,out _)),"v3 migration retains market, outing and items without invented journal");
+    Check(loaded.Ask(3,Topic.Lost,gun)?.Text.Contains("旧货商")==true,"old shop inventory can be learned by asking");
+    Saves.Save(loaded,slot);
+    Check(Saves.Digest(loaded)==Saves.Digest(Saves.Load(slot,out _)),"v3 to v4 roundtrip");
+    var corrupt=JsonNode.Parse(Saves.Encode(loaded))!;
+    corrupt["Journal"]![0]!["Learned"]=loaded.Minutes+1;
+    File.WriteAllText(slot,corrupt.ToJsonString());
+    Check(Saves.Load(slot,out backup).Version==4 && backup,"reject future journal time and migrate v3 backup");
+}

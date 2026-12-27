@@ -197,6 +197,8 @@ public sealed partial class World
         if(!NearDrop(id) && (Raid.Active || p.Parent is not (Gear.Stash or Gear.Shop)))return false;
         if(Credits<cost || !AutoPlace(id))return false;
         if(cost>0)Record("赎回"+Label(id),-cost);
+        if(Incident==Outcome.None && p.Parent!=Gear.Stash)
+            Witness(Topic.Lost,$"在{Label(p.Parent)}取回 {Label(id)} #{id}",id);
         Log($"取回 {Label(id)} #{id}");
         return true;
     }
@@ -213,12 +215,13 @@ public sealed partial class World
                     if(kit!=0){take=kit; Places[id]=p with{Since=Minutes};}
                 }
                 RelocateItem(take,new(Gear.Scavenger,Since:Minutes));
-                Log($"拾荒者带走 {Label(take)} #{take}");
+                float x=PlayerX-p.FloorX,z=PlayerZ-p.FloorZ;
+                LostTransfer(take,false,Incident==Outcome.None && Site==p.Parent && x*x+z*z<=25);
             }
             if(p.Parent==Gear.Scavenger && Minutes-p.Since>=360)
             {
                 RelocateItem(id,new(Gear.Shop,Since:Minutes));
-                Log($"旧货商收购 {Label(id)} #{id}");
+                LostTransfer(id,true);
             }
         }
     }

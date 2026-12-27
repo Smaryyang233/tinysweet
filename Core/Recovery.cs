@@ -68,7 +68,7 @@ public sealed partial class World
             if(id!=0)
             {
                 RelocateItem(id,new(Gear.Scavenger,Since:Minutes));
-                Log($"路人带走 {Label(id)} #{id}");
+                LostTransfer(id,false);
             }
         }
     }

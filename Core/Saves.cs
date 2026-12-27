@@ -50,6 +50,12 @@ public static class Saves
                 w.Version=3;
                 if(w.Town!=null && w.Town.Book is {Count:0})w.Town.Opening=w.Credits;
             }
+            if(w.Version==3)
+            {
+                w.ValidateState(3);
+                w.UpgradeSociety();
+                w.Version=4;
+            }
             w.Validate();
             result=w;
             return true;

@@ -70,6 +70,7 @@ public sealed partial class World
         Town.Delivered=Town.Dinner=Town.BoughtBack=0;
         if(Day%3==1)Town.Stove=false;
         if(Absent)Record(Substitute?"许禾病假 · 程露代卖":"许禾病假 · 厨房加急收菜");
+        PostMarket();
     }
     public bool ToggleRoom()
     {
@@ -150,6 +151,8 @@ public sealed partial class World
             case Deal.Help:
                 if(Town.Assisted || !Working(1) || !Working(3) || Time+40>1020)return "送菜委托每日一次，需在两人当班时完成";
                 Town.Assisted=Town.Trusted=true;
+                Connect(Person(2),Person(4),10);
+                PostMarket();
                 text="帮忙送菜 · 程露愿意代卖";change=8;minutes=40;break;
             case Deal.Board:
                 if(Town.Fed)return "今天已有伙食";
@@ -164,7 +167,11 @@ public sealed partial class World
                 text="等候市集";break;
             default:return "无效操作";
         }
-        if(deal is Deal.Greens or Deal.Water or Deal.Parts or Deal.Dinner or Deal.Sell or Deal.Supply)Transfers++;
+        if(deal is Deal.Greens or Deal.Water or Deal.Parts or Deal.Dinner or Deal.Sell or Deal.Supply)
+        {
+            Transfers++;
+            Witness(Topic.Market,$"{text} · {change} 券");
+        }
         Record(text,change,minutes);
         Advance(minutes);
         if(deal==Deal.Sleep)RecoverRest(false);

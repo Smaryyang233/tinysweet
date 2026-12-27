@@ -2,10 +2,11 @@ namespace TinySweet.Sim;
 
 public enum Activity { Sleeping, Working, Market, Eating, Resting }
 public enum Goods { Meal, Parts, Water, Tools, Pack, Rig, Belt, Pistol, Helmet, Armor, Medkit, Bandage, Wrench, Driver, Greens, Stew }
-public sealed class Resident
+public sealed partial class Resident
 {
     public int Id { get; init; }
-    public int Home { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    public int Home { get; internal set; }
     public int Job { get; init; }
     public int Hunger { get; set; }
     public Activity State { get; set; }
@@ -15,7 +16,7 @@ public sealed record Item(long Id, Goods Kind, int Owner);
 public sealed partial class World
 {
     public const int Population = 1000, Start = 7 * 60, Week = 7 * 1440;
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
     public int Seed { get; init; }
     public float PlayerX { get; set; }
     public float PlayerZ { get; set; } = 2;
@@ -45,6 +46,7 @@ public sealed partial class World
         }
         w.Issue(Goods.Meal,0); // Owner 0 is the player, separate from the simulated population.
         w.Outfit();
+        w.StartSociety();
         return w;
     }
 
@@ -104,28 +106,18 @@ public sealed partial class World
                 p.State=next;
                 p.Hunger=Math.Clamp(p.Hunger + (next==Activity.Eating ? -9 : next==Activity.Sleeping ? 0 : 1),0,100);
             }
-            // Two residents at market swap their original trade lots. Player items are never selected.
-            if (Time is >= 1030 and < 1140)
-            {
-                int a=(int)(((long)(uint)Seed+Minutes/10*37L)%Population)+1;
-                var x=Items[a];
-                var y=Items[a%Population+1];
-                if(x.Owner>0 && y.Owner>0 && x.Owner!=y.Owner &&
-                   People[x.Owner-1].State==Activity.Market && People[y.Owner-1].State==Activity.Market)
-                {
-                    Transfer(x.Id,x.Owner,y.Owner);
-                    Transfer(y.Id,y.Owner,x.Owner);
-                }
-            }
+            SettleSociety();
         }
     }
 
-    public void Validate()
+    public void Validate()=>ValidateState(4);
+
+    internal void ValidateState(int version)
     {
         if(Raid==null || Height is <0 or >5 || VerticalSpeed is < -24 or >12)
             throw new InvalidDataException("Invalid player state");
         Raid.Validate();
-        if(Version!=3 || Minutes<Start || People is null || People.Length!=Population || Items is null ||
+        if(Version!=version || Minutes<Start || People is null || People.Length!=Population || Items is null ||
            NextId!=Items.Count+1L || NextId<=Population+1 || Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
         for(int i=0;i<People.Length;i++)
         {
@@ -138,6 +130,7 @@ public sealed partial class World
                item.Owner is < -3 or >Population) throw new InvalidDataException("Invalid item");
         ValidateTown();
         ValidateGear();
+        if(Version==4)ValidateSociety();
     }
 }
 
