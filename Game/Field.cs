@@ -13,6 +13,7 @@ public partial class Main
     void ResetGear()
     {
         fieldTab=lostPage=0;
+        ResetSocietyUi();
         opened=world.Worn(Gear.Back);
         limb=Array.IndexOf(world.Wounds,world.Wounds.Max());
         Pick(opened);
@@ -43,12 +44,12 @@ public partial class Main
         if(evt is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Right})Pick(0);
         return true;
     }
-    void Chip(int x,int y,int w,string label,Action action,bool active=false,bool enabled=true,int h=47)
+    void Chip(int x,int y,int w,string label,Action action,bool active=false,bool enabled=true,int h=47,int size=18)
     {
         var bounds=new Rect2(x,y,w,h);
         bool hover=enabled && bounds.HasPoint(GetLocalMousePosition());
         R(x,y,w,h,!enabled?"1c2d33":active?(hover?"b9fde3":Mint):hover?"425f65":"283f47");
-        T(x,y+h/2+7,label,18,!enabled?"789093":active?Ink:TextColor,true,w,HorizontalAlignment.Center);
+        T(x,y+h/2+size/3+1,label,size,!enabled?"789093":active?Ink:TextColor,true,w,HorizontalAlignment.Center);
         if(enabled)buttons.Add((bounds,action));
     }
     string Kg(long id)=>$"{world.Grams(id)/1000f:0.00} kg";
@@ -58,16 +59,16 @@ public partial class Main
         if(!world.Carried(opened))opened=world.Worn(Gear.Back);
         R(0,0,1600,900,"071219f5");
         R(46,44,6,42,Mint);
-        T(70,77,"个人档案",31,TextColor,true);
-        string[] names=["随身装备","伤病与康复","储物与失物","居民","市集","生活"];
-        int[] edges=[247,394,549,704,786,868,950];
+        T(66,76,"个人档案",28,TextColor,true);
+        string[] names=["随身装备","伤病与康复","储物与失物","居民","市集","生活","手记"];
+        int[] edges=[202,328,468,608,690,772,854,936];
         for(int i=0;i<names.Length;i++)
         {
             int tab=i;
-            Chip(edges[i],41,edges[i+1]-edges[i]-7,names[i],()=>fieldTab=tab,i==fieldTab);
+            Chip(edges[i],41,edges[i+1]-edges[i]-6,names[i],()=>fieldTab=tab,i==fieldTab);
         }
-        T(960,74,$"{world.Credits} 券",21,Gold,true);
-        T(1074,74,$"第 {world.Day} 天   {world.Time/60:00}:{world.Time%60:00}",20,TextColor,true);
+        T(952,74,$"{world.Credits} 券",21,Gold,true);
+        T(1068,74,$"第 {world.Day} 天   {world.Time/60:00}:{world.Time%60:00}",20,TextColor,true);
         Chip(1275,41,142,clock.Paused?"继续计时":weekLeft>0?"停止快进":"暂停时间",()=>ActionAt(0),clock.Paused);
         Chip(1429,41,125,"关闭  ×",()=>{details=false;SyncPointer();});
         switch(fieldTab)
@@ -75,18 +76,17 @@ public partial class Main
             case 0: DrawLoadout();break;
             case 1: DrawBody();break;
             case 2: DrawLost();break;
-            case 3:
-                DrawPanel();
-                DrawRoster();
-                T(80,210,"林岚   /   大厅餐桌",30,Mint,true);
-                T(80,269,world.Contact?"她收到过你的口粮，外出遇险时可能带你和装备一起回来。":"靠近林岚，送出编号 1001 的应急口粮，建立救援联系。",22);
-                T(80,333,$"用 {Keys[Act.Use]} 交接物品。取回口粮会结束这段互助关系。",19,Dim);
-                break;
+            case 3: DrawResidents();break;
             case 4: DrawMarket();break;
             case 5: DrawLife();break;
+            case 6: DrawJournal();break;
         }
         R(46,823,1508,1,Line);
-        string hint=fieldTab==0?$"选中后点空格或容器放置    /    {Keys[Act.Reload]} 旋转    /    右键取消选择":"外出时世界仍在运行，可暂停时间查看档案";
+        string hint=fieldTab switch {
+            0=>$"选中后点空格或容器放置    /    {Keys[Act.Reload]} 旋转    /    右键取消选择",
+            3=>"点选街坊或居民查看档案与关系    /    在避难所未暂停时可快捷打听并写入手记",
+            6=>"个人手记仅保留亲眼目击与已打听的消息快照    /    未打听前不剧透失物下落",
+            _=>"外出时世界仍在运行，可暂停时间查看档案"};
         if(world.Pending is Access a)
         {
             string route=world.Label(a.Item);

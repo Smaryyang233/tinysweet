@@ -32,7 +32,7 @@ public partial class Main : Node2D
 
     public override void _Ready()
     {
-        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.4.0");
+        DisplayServer.WindowSetTitle("TinySweet   /   第七避难所     v0.5.0");
         Engine.MaxFps=60;
         slot=ProjectSettings.GlobalizePath("user://saves/world-v1.json");
         AddChild(scene);
@@ -92,7 +92,7 @@ public partial class Main : Node2D
                 else
                 {
                     world=Saves.Load(slot,out bool backup);
-                    ResetGear();details=false;buttons.Clear();SyncPointer();
+                    ResetGear();ResetSocietyUi(true);details=false;buttons.Clear();SyncPointer();
                     scene.EnterWorld();scene.UpdateScene(world,0,phase,false);
                     weekLeft=0; clock=new Clock{Paused=true}; phase=0;
                     note=backup?"主存档损坏，已恢复上一份备份。" :$"已读取进度，按 {Keys[Act.Pause]}继续。";
@@ -234,7 +234,7 @@ public partial class Main : Node2D
         R(30,27,5,82,Mint);
         T(55,65,world.Raid.Active?world.Label(world.Site):world.Town.Room?"个人宿舍":"第七避难所",27,TextColor,true);
         T(55,93,(world.Raid.Active?(world.Raid.Greenhouse?"05  /  ":"04  /  "):"B2  /  ")+scene.Location,18,Mint,true);
-        T(254,65,"v0.4.0",18,Dim);
+        T(254,65,"v0.5.0",18,Dim);
         R(1257,27,313,82,"0b171eea");
         T(1280,64,$"第 {world.Day:00} 天",21,TextColor,true);
         T(1280,91,status,18,Mint,true);
@@ -245,7 +245,7 @@ public partial class Main : Node2D
         else if(!details)
         {
             R(30,123,314,43,"0b171ecb");
-            T(48,152,world.Crouched?"下蹲中":!world.Grounded?"腾空中":world.Town.Room?$"{Keys[Act.Panel]}  生活 · 休息和储物":$"{Keys[Act.Panel]}  市集 / 生活 · 住宿与出发",18,Gold,true);
+            T(48,152,world.Crouched?"下蹲中":!world.Grounded?"腾空中":world.Town.Room?$"{Keys[Act.Panel]}  生活 · 休息和储物":$"{Keys[Act.Panel]}  市集 / 居民 · 手记与生活",18,Gold,true);
         }
         int top=world.Raid.Active?269:173;
         R(30,top,314,68,"0b171edd");
@@ -286,30 +286,31 @@ public partial class Main : Node2D
 
     private void DrawPanel()
     {
-        R(1110,172,446,357,Panel);T(1138,217,"居民动态",25,TextColor,true);
-        T(1428,217,"1,000 人",22,Mint,true);
+        R(1166,119,388,344,Panel);T(1190,162,"居民动态",23,TextColor,true);
+        T(1400,161,"1,000 人",20,Mint,true,130,HorizontalAlignment.Right);
         var counts=new int[5];
         foreach(var p in world.People) counts[(int)p.State]++;
-        float left=1139;
+        float left=1190;
         for(int i=0;i<5;i++)
         {
-            float w=388f*counts[i]/World.Population;
-            if(w>0) R(left,243,w,12,Colors[i]);
+            float w=340f*counts[i]/World.Population;
+            if(w>0) R(left,186,w,12,Colors[i]);
             left+=w;
-            int y=296+i*37; R(1140,y-14,12,12,Colors[i]);T(1170,y,Names[i],20,Dim);
-            T(1400,y,$"{counts[i]:N0}",20,TextColor,true,126,HorizontalAlignment.Right);
+            int y=234+i*35; R(1190,y-13,12,12,Colors[i]);T(1214,y,Names[i],18,Dim);
+            T(1404,y,$"{counts[i]:N0}",18,TextColor,true,126,HorizontalAlignment.Right);
         }
-        R(1138,466,389,1,"30464c");T(1138,503,$"累计开工  {world.Shifts:N0} 次",18,Dim);
-        T(1350,503,$"物品转手  {world.Transfers:N0} 次",18,Dim);
-        R(1110,550,446,262,Panel);T(1138,596,"个人物品",25,TextColor,true);
-        T(1412,595,"# 001001",19,Dim);
-        R(1140,619,66,66,"243b3e"); R(1159,630,28,43,"c99258"); R(1156,629,34,6,"f7d39e");
-        R(1156,667,34,5,"edcea0"); R(1159,641,28,20,"914a37");R(1167,647,12,7,"f3d69a");
+        R(1190,400,340,1,"30464c");T(1190,435,$"累计开工  {world.Shifts:N0}",16,Dim);
+        T(1372,435,$"转手  {world.Transfers:N0}",16,Dim,false,158,HorizontalAlignment.Right);
+        R(1166,481,388,319,Panel);T(1190,524,"林岚互助  ·  #001001",21,TextColor,true);
+        R(1192,546,62,62,"243b3e"); R(1210,556,26,41,"c99258"); R(1207,555,32,6,"f7d39e");
+        R(1207,591,32,5,"edcea0"); R(1210,567,26,19,"914a37");R(1217,573,12,6,"f3d69a");
         bool held=world.CanGift(1);
-        T(1227,644,"应急口粮",22,TextColor,true);T(1227,677,held?"随身携带":world.Label(world.Root(1001)),19,Dim);
-        if(world.Raid.Active) T(1138,742,"返回避难所后可与林岚交接",18,Dim);
-        else if(!scene.NearLan) T(1138,742,"在林岚当班时靠近她交接口粮",18,Dim);
-        else if(held || world.Contact) Button(1138,708,388,53,held?"交给林岚":"取回口粮",7,true);
-        T(1138,794,$"世界物品总数    {world.Items.Count:N0} 件",18,Dim);
+        T(1270,570,"应急口粮",20,TextColor,true);T(1270,599,held?"随身携带":KnownLocation(1001),17,Dim);
+        T(1190,640,world.Contact?"已建立救援联系：遇险时可能":"靠近大厅餐桌旁的林岚，送出",16,Dim);
+        T(1190,666,world.Contact?"带你与随身装备返回避难所。":"编号 1001 口粮建立救援联系。",16,Dim);
+        if(world.Raid.Active) T(1190,722,"返回避难所后可与林岚交接",16,Dim);
+        else if(!scene.NearLan) T(1190,722,"在林岚当班时靠近她交接口粮",16,Dim);
+        else if(held || world.Contact) Chip(1190,694,340,held?"交给林岚":"取回口粮",()=>ActionAt(7),true,!clock.Paused && weekLeft==0,48);
+        T(1190,776,$"世界物品总数    {world.Items.Count:N0} 件",16,Dim);
     }
 }

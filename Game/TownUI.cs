@@ -28,22 +28,246 @@ public partial class Main
         var last=world.Town.Book.FirstOrDefault();
         note=deal==Deal.Sleep?"已休息到次日早上，昨夜收支见账本":last==null?"已完成":$"{last.Text}   ·   余额 {world.Credits} 券";
     }
-    void DrawRoster()
+    int residentFilter,residentPage,journalFilter,journalPage,selectedResident=1;
+    string lastReplyHead="",lastReplyBody="";
+    static readonly string[] ResidentFilters=["街坊","全部","白杨站","北湖镇","青石坝","河湾"];
+    static string Stamp(int minutes)=>$"第{minutes/1440+1}天 {minutes/60%24:00}:{minutes%60:00}";
+    void ResetSocietyUi(bool full=false)
     {
-        R(55,372,1023,428,Panel);
-        T(82,420,"街坊作息",24,TextColor,true);
-        T(255,418,"本地时间   /   每日轮班",17,Dim);
-        for(int i=0;i<World.Neighbors.Length;i++)
+        residentPage=journalPage=0;
+        lastReplyHead=lastReplyBody="";
+        if(full)
         {
-            var who=World.Neighbors[i];
-            int y=443+i*55;
-            R(81,y,971,49,"1c3038");
-            R(81,y,4,49,world.Working(i)?Mint:Gold);
-            T(104,y+32,who.Name,20,TextColor,true);
-            T(234,y+32,who.Job,18,Dim);
-            T(410,y+32,$"{who.Start:00}:00   —   {who.End:00}:00",18,Dim);
-            T(697,y+32,world.Routine(i),18,world.Working(i)?Mint:Gold,true);
+            residentFilter=journalFilter=bookPage=0;
+            selectedResident=1;
         }
+        else selectedResident=Math.Clamp(selectedResident,1,World.Population);
+    }
+    int[] FilteredResidents()
+    {
+        if(residentFilter==0)return Enumerable.Range(1,World.Neighbors.Length).ToArray();
+        if(residentFilter==1)return Enumerable.Range(1,World.Population).ToArray();
+        string target=residentFilter switch {2=>"白杨站",3=>"北湖镇",4=>"青石坝",_=>"河湾营地"};
+        var ids=new List<int>(260);
+        for(int id=World.Neighbors.Length+1;id<=World.Population;id++)
+            if(world.Profile(id).Settlement==target)ids.Add(id);
+        return ids.ToArray();
+    }
+    JournalEntry[] FilteredJournal()=>journalFilter switch
+    {
+        1=>world.Journal.Where(n=>n.Topic==Topic.Lost).ToArray(),
+        2=>world.Journal.Where(n=>n.Topic==Topic.Market).ToArray(),
+        3=>world.Journal.Where(n=>n.Topic==Topic.Distant).ToArray(),
+        _=>world.Journal.ToArray()
+    };
+    void AskResident(int id,Topic topic)
+    {
+        if(!CanTrade)return;
+        int before=world.Journal.Count;
+        var entry=world.Ask(id,topic);
+        string who=world.Profile(id).Name;
+        string label=topic switch {Topic.Lost=>"失物线索",Topic.Market=>"市集动态",_=>"远方传闻"};
+        if(entry==null)
+        {
+            lastReplyHead=$"{who}   ·   未闻{label}";
+            lastReplyBody=$"暂时没有听说相关的{label}。";
+            note=$"{who}：暂时没有听说相关的{label}。";
+            return;
+        }
+        lastReplyHead=$"{entry.Source}   ·   转述   ·   发生 {Stamp(entry.Happened)}";
+        lastReplyBody=entry.Text;
+        note=world.Journal.Count>before
+            ?$"已写入手记 · {entry.Source}：{entry.Text}"
+            :$"手记已有该条 · {entry.Source}：{entry.Text}";
+    }
+    void SyncJournalBulletin()
+    {
+        if(!CanTrade)return;
+        int before=world.Journal.Count;
+        var entry=world.SyncBulletin();
+        journalPage=0;
+        lastReplyHead=$"市集公告   ·   已同步   ·   {Stamp(entry.Learned)}";
+        lastReplyBody=entry.Text;
+        note=world.Journal.Count>before
+            ?$"已同步市集公告：{entry.Text}"
+            :"市集公告已是最新，手记中已有该条记录";
+    }
+    void DrawResidents()
+    {
+        selectedResident=Math.Clamp(selectedResident,1,World.Population);
+        var list=FilteredResidents();
+        int pages=Math.Max(1,(list.Length+7)/8);
+        residentPage=Math.Clamp(residentPage,0,pages-1);
+        R(46,119,532,681,Panel);
+        T(70,160,"居民名录",24,TextColor,true);
+        T(340,159,$"共 {list.Length:N0} 人",17,Mint,true,214,HorizontalAlignment.Right);
+        for(int i=0;i<ResidentFilters.Length;i++)
+        {
+            int filter=i;
+            Chip(70+i*81,178,77,ResidentFilters[i],()=>{
+                residentFilter=filter;
+                residentPage=0;
+                var next=FilteredResidents();
+                if(next.Length>0 && !next.Contains(selectedResident))selectedResident=next[0];
+            },residentFilter==i,true,36,15);
+        }
+        int rowY=228;
+        foreach(int id in list.Skip(residentPage*8).Take(8))
+        {
+            var p=world.Profile(id);
+            bool active=id==selectedResident;
+            bool local=id<=World.Neighbors.Length;
+            var box=new Rect2(70,rowY,484,54);
+            bool hover=box.HasPoint(GetLocalMousePosition());
+            R(70,rowY,484,54,active?"285149":hover?"2c434b":"1c3038");
+            R(70,rowY,4,54,local?(world.Working(id-1)?Mint:Gold):Colors[(int)p.State]);
+            T(88,rowY+24,p.Name,18,active?Mint:TextColor,true,110);
+            T(202,rowY+24,p.Occupation,15,Dim,false,120);
+            string st=local?world.Routine(id-1):Names[(int)p.State];
+            T(330,rowY+24,st,15,local?(world.Working(id-1)?Mint:Gold):Colors[(int)p.State],true,210,HorizontalAlignment.Right);
+            T(88,rowY+45,$"#{p.Id:0000}   ·   {p.Settlement} · {p.District}",14,Dim,false,284);
+            string rightSub=local?$"{World.Neighbors[id-1].Start:00}:00—{World.Neighbors[id-1].End:00}:00":$"{p.Cash} 券";
+            T(380,rowY+45,rightSub,14,Dim,false,160,HorizontalAlignment.Right);
+            int targetId=id;
+            buttons.Add((box,()=>{selectedResident=targetId;}));
+            rowY+=60;
+        }
+        Chip(70,732,74,"« -10",()=>residentPage=Math.Max(0,residentPage-10),false,residentPage>0,44,15);
+        Chip(150,732,86,"上一页",()=>residentPage--,false,residentPage>0,44,15);
+        T(240,761,$"{residentPage+1} / {pages}",16,Dim,true,144,HorizontalAlignment.Center);
+        Chip(388,732,86,"下一页",()=>residentPage++,false,residentPage+1<pages,44,15);
+        Chip(480,732,74,"+10 »",()=>residentPage=Math.Min(pages-1,residentPage+10),false,residentPage+1<pages,44,15);
+
+        R(594,119,556,681,Panel);
+        var prof=world.Profile(selectedResident);
+        var rels=world.Relations(selectedResident);
+        bool isLocal=prof.Id<=World.Neighbors.Length;
+        R(618,142,5,42,isLocal?Mint:Gold);
+        T(636,174,prof.Name,28,TextColor,true,160);
+        T(764,173,$"#{prof.Id:0000}   ·   {prof.Occupation}",17,Dim,true,200);
+        string statusText=isLocal?world.Routine(prof.Id-1):Names[(int)prof.State];
+        T(952,173,statusText,17,isLocal?(world.Working(prof.Id-1)?Mint:Gold):Colors[(int)prof.State],true,174,HorizontalAlignment.Right);
+
+        R(618,198,508,176,"1c3138");
+        T(636,228,"聚落 / 街区",15,Dim);
+        T(732,228,$"{prof.Settlement} · {prof.District}",17,TextColor,true,184);
+        T(924,228,"现金",15,Dim);
+        T(978,228,$"{prof.Cash} 券",18,Gold,true,130,HorizontalAlignment.Right);
+        T(636,264,"性格",15,Dim);
+        T(732,264,prof.Personality,17,Mint,true,120);
+        T(856,264,"目标",15,Dim);
+        T(912,264,prof.Goal,17,TextColor,true,196,HorizontalAlignment.Right);
+        string shiftInfo=isLocal?$"班次  {World.Neighbors[prof.Id-1].Start:00}:00 — {World.Neighbors[prof.Id-1].End:00}:00":$"当前作息  {Names[(int)prof.State]}";
+        T(636,300,shiftInfo,16,Dim,false,472);
+        R(636,320,472,1,Line);
+        T(636,352,$"出工  {prof.Workdays} 天      ·      交易  {prof.Trades} 次      ·      迁居  {prof.Moves} 次",16,Dim,false,472);
+
+        T(618,412,"关系摘要",20,TextColor,true);
+        T(860,411,$"熟人 {rels.Length} 位   ·   点击可跳转档案",15,Dim,false,266,HorizontalAlignment.Right);
+        for(int r=0;r<Math.Min(6,rels.Length);r++)
+        {
+            int rx=618+(r%2)*260,ry=426+(r/2)*36;
+            var rel=rels[r];
+            var rbox=new Rect2(rx,ry,248,32);
+            bool hover=rbox.HasPoint(GetLocalMousePosition());
+            R(rx,ry,248,32,hover?"304a52":"1c3138");
+            R(rx,ry,3,32,rel.Id<=World.Neighbors.Length?Mint:Gold);
+            T(rx+12,ry+22,rel.Name,16,TextColor,true,116);
+            R(rx+132,ry+13,62,6,Ink);
+            R(rx+132,ry+13,.62f*rel.Strength,6,rel.Strength>=40?Mint:Gold);
+            T(rx+198,ry+22,$"{rel.Strength}",15,Dim,true,40,HorizontalAlignment.Right);
+            int target=rel.Id;
+            buttons.Add((rbox,()=>{selectedResident=target;}));
+        }
+
+        R(618,544,508,1,Line);
+        T(618,576,$"向 {prof.Name} 快捷打听",20,Gold,true,240);
+        bool canAsk=CanTrade;
+        string askHint=world.Raid.Active?"外出中不可打听":world.Pending!=null?"等待取用结束":!canAsk?"请先继续计时":"结果实时写入手记";
+        T(860,575,askHint,15,canAsk?Mint:Coral,true,266,HorizontalAlignment.Right);
+        Chip(618,594,162,"失物线索",()=>AskResident(prof.Id,Topic.Lost),false,canAsk,48,17);
+        Chip(791,594,162,"市集动态",()=>AskResident(prof.Id,Topic.Market),false,canAsk,48,17);
+        Chip(964,594,162,"远方传闻",()=>AskResident(prof.Id,Topic.Distant),false,canAsk,48,17);
+        R(618,654,508,68,"1c3138");
+        if(lastReplyBody!="")
+        {
+            T(634,682,lastReplyHead,15,Mint,true,476);
+            T(634,708,lastReplyBody,16,TextColor,false,476);
+        }
+        else
+        {
+            T(634,684,"点击上方主题即可打听，结果将即时写入个人手记。",16,Dim,false,476);
+            T(634,709,"居民仅转述已知消息，未打听前不会剧透失物去向。",15,Dim,false,476);
+        }
+        Chip(618,732,248,$"打开个人手记  ({world.Journal.Count})",()=>fieldTab=6,true,true,44,16);
+        Chip(878,732,248,"同步市集公告",SyncJournalBulletin,false,canAsk,44,16);
+
+        DrawPanel();
+    }
+    void DrawJournal()
+    {
+        bool canSync=CanTrade;
+        int total=world.Journal.Count;
+        int witnessed=world.Journal.Count(n=>n.Evidence==Evidence.Witnessed);
+        int reported=total-witnessed;
+        int lostCount=world.Journal.Count(n=>n.Topic==Topic.Lost);
+        int marketCount=world.Journal.Count(n=>n.Topic==Topic.Market);
+        int distantCount=world.Journal.Count(n=>n.Topic==Topic.Distant);
+
+        R(46,119,1508,92,"1c3438");
+        R(46,119,5,92,Mint);
+        T(76,161,"个人手记",24,Mint,true);
+        T(76,189,"仅录目击与已打听",15,Dim);
+        T(260,160,$"已记录 {total} 条     ·     亲眼目击 {witnessed} 条     ·     街坊转述 {reported} 条",20,TextColor,true,1000);
+        string statusHint=world.Raid.Active?"外出期间仅可查阅已有手记，返回避难所后可同步市集公告"
+            :world.Pending!=null?"等待取用结束"
+            :!canSync?"请先继续计时或结束快进后再同步公告"
+            :"未目击的失物下落不会自动写入，请前往「居民」页向街坊打听";
+        T(260,190,statusHint,16,Dim,false,1000);
+        Chip(1292,142,230,"同步市集公告",SyncJournalBulletin,true,canSync);
+
+        R(46,229,1508,571,Panel);
+        Chip(76,248,126,$"全部 ({total})",()=>{journalFilter=0;journalPage=0;},journalFilter==0,true,40,16);
+        Chip(210,248,142,$"失物线索 ({lostCount})",()=>{journalFilter=1;journalPage=0;},journalFilter==1,true,40,16);
+        Chip(360,248,142,$"市集动态 ({marketCount})",()=>{journalFilter=2;journalPage=0;},journalFilter==2,true,40,16);
+        Chip(510,248,142,$"远方传闻 ({distantCount})",()=>{journalFilter=3;journalPage=0;},journalFilter==3,true,40,16);
+        R(732,261,14,14,Mint);
+        T(754,274,"亲眼目击",16,Mint,true);
+        R(848,261,14,14,Gold);
+        T(870,274,"街坊转述 / 公告",16,Gold,true);
+        Chip(1344,248,180,"去居民页打听",()=>fieldTab=3,false,true,40,16);
+
+        var items=FilteredJournal();
+        int pages=Math.Max(1,(items.Length+5)/6);
+        journalPage=Math.Clamp(journalPage,0,pages-1);
+        if(items.Length==0)
+        {
+            T(76,356,total==0?"手记暂无记录。":"当前分类下暂无记录。",22,TextColor,true);
+            T(76,398,"未目击的事件不会自动写入；可点右上角「同步市集公告」，或在「居民」页向街坊打听失物、市集与远方消息。",18,Dim);
+        }
+        int row=0;
+        foreach(var e in items.Skip(journalPage*6).Take(6))
+        {
+            int y=304+row++*68;
+            bool isWitnessed=e.Evidence==Evidence.Witnessed;
+            string topicLabel=e.Topic switch {Topic.Lost=>"失物",Topic.Market=>"市集",_=>"远方"};
+            string topicColor=e.Topic switch {Topic.Lost=>Coral,Topic.Market=>Gold,_=>"87aeef"};
+            R(76,y,1448,60,"1c3138");
+            R(76,y,5,60,isWitnessed?Mint:Gold);
+            R(94,y+14,72,32,isWitnessed?"234d45":"4a3c24");
+            T(94,y+36,isWitnessed?"目击":"转述",16,isWitnessed?Mint:Gold,true,72,HorizontalAlignment.Center);
+            R(176,y+14,60,32,"14242a");
+            T(176,y+36,topicLabel,15,topicColor,true,60,HorizontalAlignment.Center);
+            T(250,y+26,e.Source,17,isWitnessed?Mint:Gold,true,172);
+            T(250,y+49,e.ItemId>0?$"物品 #{e.ItemId}":isWitnessed?"亲历记录":"消息来源",14,Dim,false,172);
+            T(432,y+37,e.Text,18,TextColor,true,710);
+            T(1152,y+25,$"获知  {Stamp(e.Learned)}",15,isWitnessed?Mint:TextColor,true,356,HorizontalAlignment.Right);
+            T(1152,y+49,e.Happened==e.Learned?"发生时间同上":$"发生  {Stamp(e.Happened)}",14,Dim,false,356,HorizontalAlignment.Right);
+        }
+        Chip(76,728,136,"较新",()=>journalPage--,false,journalPage>0);
+        Chip(224,728,136,"较早",()=>journalPage++,false,journalPage+1<pages);
+        T(382,759,$"{journalPage+1} / {pages}    ·    共 {items.Length} 条",18,Dim);
+        T(954,759,"手记仅保留获知当时的消息快照，不会自动改写",16,Dim,false,570,HorizontalAlignment.Right);
     }
     void DrawMarket()
     {

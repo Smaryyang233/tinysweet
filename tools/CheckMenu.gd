@@ -99,9 +99,9 @@ func run():
     if not packtest.Places["1009"].Turned or packtest.Places["1009"].Parent!=1004:
         printerr("Wrench did not move to belt")
         failure=true
-    await click(489,62)
+    await click(395,64)
     await capture("clinic")
-    await click(681,65)
+    await click(535,64)
     await capture("storage")
     await press(KEY_ESCAPE)
     check_mode(Input.MOUSE_MODE_CAPTURED,"game again")
@@ -223,7 +223,7 @@ func run():
     await capture("rescue")
     await click(750,575)
     await press(KEY_TAB)
-    await click(510,66)
+    await click(395,64)
     await capture("wounds")
     await click(1030,610)
     await press(KEY_F5)
@@ -232,7 +232,7 @@ func run():
         printerr("Rescue or free recovery failed")
         failure=true
     await press(KEY_P)
-    await click(341,65)
+    await click(262,64)
     await click(809,282)
     await click(1155,652)
     await click(491,226)
@@ -244,10 +244,10 @@ func run():
         printerr("Nested bandage not queued during pause")
         failure=true
     await capture("access")
-    await click(339,65)
+    await click(262,64)
     await click(222,614)
     await click(1155,710)
-    await click(679,69)
+    await click(535,64)
     await capture("lost")
     await press(KEY_F5)
     save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
@@ -268,7 +268,7 @@ func run():
     await press(KEY_F9)
     await press(KEY_P)
     await press(KEY_TAB)
-    await click(821,62)
+    await click(728,64)
     await capture("market")
     await click(420,430)
     await click(819,370)
@@ -278,9 +278,47 @@ func run():
     await click(720,593)
     await click(215,711)
     await capture("kitchen")
-    await click(739,62)
+    await click(646,64)
+    await click(280,555)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    var notes_before=save.Journal.size()
+    await press(KEY_P)
+    await click(872,618)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Journal.size()!=notes_before:
+        printerr("Paused inquiry should not write to journal")
+        failure=true
+    await press(KEY_P)
+    await click(872,618)
+    await click(280,315)
+    await click(872,618)
+    await click(190,196)
+    await click(431,754)
+    await click(280,255)
     await capture("neighbors")
-    await click(903,62)
+    await click(892,64)
+    await click(1407,165)
+    await capture("journal")
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    var has_bulletin=false
+    var has_reported=false
+    var has_witnessed=false
+    for entry in save.Journal:
+        if entry.Source=="市集公告" and int(entry.Evidence)==1:
+            has_bulletin=true
+        if entry.Source=="陈叔" and int(entry.Evidence)==1:
+            has_reported=true
+        if int(entry.Evidence)==0:
+            has_witnessed=true
+    if not has_bulletin or not has_reported or not has_witnessed or save.Journal.size()<7:
+        printerr("Journal missing bulletin, reported, witnessed or paginated entries: ", save.Journal.size())
+        failure=true
+    await click(292,751)
+    await click(144,751)
+    await click(810,64)
     await capture("ledger")
     await click(168,284)
     await create_timer(.2).timeout
@@ -292,12 +330,12 @@ func run():
         failure=true
     await press(KEY_E)
     await click(260,345)
-    await click(821,62)
+    await click(728,64)
     await capture("absence")
-    await click(904,61)
+    await click(810,64)
     await click(221,278)
     await press(KEY_TAB)
-    await click(904,61)
+    await click(810,64)
     await click(547,660)
     await create_timer(.3).timeout
     await press(KEY_V)
@@ -310,6 +348,16 @@ func run():
     await press(KEY_E)
     await press(KEY_F5)
     save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    var raid_notes=save.Journal.size()
+    await press(KEY_TAB)
+    await click(892,64)
+    await click(1407,165)
+    await press(KEY_ESCAPE)
+    await press(KEY_F5)
+    save=JSON.parse_string(FileAccess.get_file_as_string("user://saves/world-v1.json"))
+    if save.Journal.size()!=raid_notes:
+        printerr("Bulletin sync should be disabled during raid")
+        failure=true
     if not save.Raid.Active or not save.Raid.Greenhouse or save.Raid.Collected!=1 or save.Credits!=58:
         printerr("Greenhouse pickup or nightly fee failed ",save.PlayerX," ",save.Credits)
         failure=true
@@ -329,6 +377,6 @@ func run():
         printerr("Greenhouse reload and extraction failed")
         failure=true
     if not failure:
-        print("PASS rendered window: market, neighbors, repair, cooking, ledger, sleep, greenhouse, aim, shot, weapon, vault, bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
+        print("PASS rendered window: journal, inquiry, residents, market, neighbors, repair, cooking, ledger, sleep, greenhouse, aim, shot, weapon, vault, bindings, gear, rotation, pickup, extraction, site reload, capture, free rest, interrupted access and retrieval")
     await press(KEY_ESCAPE)
     quit(1 if failure else 0)

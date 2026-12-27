@@ -121,6 +121,7 @@ public partial class Main
         }
         phase=0; weekLeft=0; noticeTime=0;
         clock=new Clock();
+        ResetSocietyUi(true);
         if(backup) note="已从备份恢复进度。";
         scene.EnterWorld();
         scene.UpdateScene(world,0,0,false);
@@ -243,6 +244,6 @@ public partial class Main
         }
         if(menuMessage!="") T(105,728,menuMessage,20,Gold);
         T(105,836,"↑ ↓   选择      Enter   确认"+(screen==Screen.Title?"":"      Esc   返回"),18,Dim);
-        T(1320,836,"v0.4.0    /    Windows",17,Dim,false,199,HorizontalAlignment.Right);
+        T(1320,836,"v0.5.0    /    Windows",17,Dim,false,199,HorizontalAlignment.Right);
     }
 }

@@ -226,7 +226,78 @@ public partial class Main
             Stand(0,3.7f);
             Press(Key.E);
             if(world.Site!=Gear.Home)throw new InvalidOperationException("dorm exit");
-            GD.Print("PASS stall, pause, garden gate, dorm, ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
+            // v0.5 society, resident directory, quick inquiry, journal and information isolation
+            world=World.Create();clock=new Clock();ResetSocietyUi(true);
+            OpenTown(3);
+            if(!details || LookEnabled || fieldTab!=3)throw new InvalidOperationException("residents tab mouse");
+            residentFilter=0;
+            if(FilteredResidents().Length!=6)throw new InvalidOperationException("neighbor filter");
+            residentFilter=1;
+            if(FilteredResidents().Length!=World.Population)throw new InvalidOperationException("all residents filter");
+            int settlementSum=0;
+            for(int f=2;f<=5;f++){residentFilter=f;settlementSum+=FilteredResidents().Length;}
+            if(settlementSum!=World.Population-6)throw new InvalidOperationException("settlement partition");
+            var sampleProfile=world.Profile(100);
+            if(sampleProfile.Cash<=0 || string.IsNullOrWhiteSpace(sampleProfile.Personality) ||
+                string.IsNullOrWhiteSpace(sampleProfile.Goal) || world.Relations(100).Length==0)
+                throw new InvalidOperationException("resident profile");
+            Press(Key.Escape);
+            if(details || !LookEnabled)throw new InvalidOperationException("close residents tab");
+            long pistol=world.Worn(Gear.Holster);
+            world.EnterFactory();
+            world.Drop(pistol);
+            world.ReturnHome();
+            world.Advance(360);
+            if(world.Root(pistol)!=Gear.Scavenger || world.Journal.Count!=0 || KnownLostNote(pistol)!=null ||
+                VisibleLostRoots().Contains(pistol) || KnownLocation(pistol)!="下落不明")
+                throw new InvalidOperationException("lost item spoiler before inquiry");
+            world.Advance(60);
+            Press(Key.P);
+            AskResident(6,Topic.Lost);
+            SyncJournalBulletin();
+            if(world.Journal.Count!=0)throw new InvalidOperationException("paused inquiry or sync");
+            Press(Key.P);
+            AskResident(6,Topic.Lost);
+            if(world.Journal.Count!=1 || world.Journal[0].Evidence!=Evidence.Reported ||
+                world.Journal[0].Source!="陈叔" || KnownLostNote(pistol)==null || !VisibleLostRoots().Contains(pistol) ||
+                KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+                throw new InvalidOperationException("scavenger inquiry");
+            world.Advance(360);
+            if(world.Root(pistol)!=Gear.Shop || KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+                throw new InvalidOperationException("resale spoiler before inquiry");
+            AskResident(3,Topic.Lost);
+            if(world.Journal.Count!=2 || world.Journal[0].Source!="周衡" ||
+                !KnowsAtShop(pistol,world.Places[pistol],KnownLostNote(pistol)))
+                throw new InvalidOperationException("shop inquiry");
+            SyncJournalBulletin();
+            if(world.Journal[0].Topic!=Topic.Market || world.Journal[0].Source!="市集公告" ||
+                world.Journal[0].Evidence!=Evidence.Reported)
+                throw new InvalidOperationException("sync bulletin");
+            AskResident(2,Topic.Market);
+            if(world.Journal[0].Source!="许禾")throw new InvalidOperationException("market inquiry");
+            world.Advance(1440);
+            AskResident(6,Topic.Distant);
+            if(world.Journal[0].Topic!=Topic.Distant || world.Journal[0].Source!="陈叔")
+                throw new InvalidOperationException("distant inquiry");
+            if(!world.Recover(pistol) || world.Journal[0].Evidence!=Evidence.Witnessed || world.Journal[0].SourceId!=0)
+                throw new InvalidOperationException("witnessed recovery");
+            journalFilter=0;int allNotes=FilteredJournal().Length;
+            journalFilter=1;int lostNotes=FilteredJournal().Length;
+            journalFilter=2;int marketNotes=FilteredJournal().Length;
+            journalFilter=3;int distantNotes=FilteredJournal().Length;
+            if(allNotes!=world.Journal.Count || lostNotes+marketNotes+distantNotes!=allNotes ||
+                lostNotes<3 || marketNotes<2 || distantNotes<1)
+                throw new InvalidOperationException("journal filters");
+            int beforeRaidNotes=world.Journal.Count;
+            world.EnterFactory();
+            AskResident(1,Topic.Market);
+            SyncJournalBulletin();
+            if(world.Journal.Count!=beforeRaidNotes)throw new InvalidOperationException("raid inquiry restriction");
+            OpenTown(6);
+            if(!details || LookEnabled || fieldTab!=6)throw new InvalidOperationException("journal tab mouse");
+            Press(Key.Escape);
+            if(details || !LookEnabled)throw new InvalidOperationException("close journal tab");
+            GD.Print("PASS society, journal, inquiry, isolation, stall, pause, garden gate, dorm, ADS, tracer, front-only vault, landing clearance, shortcuts, bindings, menu, free look, jump, crouch, occlusion, factory, loot, extraction and saves");
             GetTree().Quit();
         }
         catch(Exception e) { GD.PrintErr(e.ToString()); GetTree().Quit(1); }
