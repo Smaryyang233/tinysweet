@@ -318,13 +318,13 @@ void CheckNews(string slot)
     Check(w.Root(gun)==Gear.Scavenger && w.Ask(6,Topic.Lost,gun)==null && w.Journal.Count==0 &&
         !w.History.Any(s=>s.Contains("带走")),"unseen removal stays private, no instant rumor");
     w.Advance(59);
-    Check(w.Ask(6,Topic.Lost)==null && w.Journal.Count==0,"no rumor before contact");
+    Check(w.Ask(6,Topic.Lost,gun)==null && w.Journal.Count==0,"no rumor before contact");
     w.Advance(1);
     Check(w.Ask(1,Topic.Lost,gun)==null && w.Ask(6,Topic.Lost,gun+1)==null && w.Journal.Count==0,
         "no same-tick gossip chain or unrelated item hint");
     var first=w.Ask(6,Topic.Lost,gun)!;
     Check(first is {Evidence:Evidence.Reported,SourceId:6,Source:"陈叔",Happened:780,Learned:840} &&
-        first.ItemId==gun && first.Text.Contains("拾荒者") && w.Ask(6,Topic.Lost)==first && w.Journal.Count==1,
+        first.ItemId==gun && first.Text.Contains("拾荒者") && w.Ask(6,Topic.Lost,gun)==first && w.Journal.Count==1,
         "informed resident gives a dated, deduplicated report");
     Saves.Save(w,slot);
     var branch=Saves.Load(slot,out _);

@@ -112,24 +112,32 @@ public sealed partial class World
 
     public void Validate()=>ValidateState(5);
 
+    internal void ValidateItems()
+    {
+        if(Items is null || NextId!=Items.Count+1L || NextId<=Population+1)
+            throw new InvalidDataException("Invalid items");
+        foreach(var (id,item) in Items)
+            if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(typeof(Goods),item.Kind) ||
+               item.Owner is < -3 or >Population)
+                throw new InvalidDataException("Invalid item");
+    }
+
     internal void ValidateState(int version)
     {
         if(Raid==null || Height is <0 or >5 || VerticalSpeed is < -24 or >12)
             throw new InvalidDataException("Invalid player state");
         Raid.Validate();
-        if(Version!=version || Minutes<Start || People is null || People.Length!=Population || Items is null ||
-           NextId!=Items.Count+1L || NextId<=Population+1 || Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
+        if(Version!=version || Minutes<Start || People is null || People.Length!=Population ||
+           Shifts<0 || Transfers<0) throw new InvalidDataException("Invalid world");
         for(int i=0;i<People.Length;i++)
         {
             var p=People[i];
             if(p==null || p.Id!=i+1 || p.Home is <0 or >=12 || p.Job is <0 or >=4 ||
                p.Hunger is <0 or >100 || !Enum.IsDefined(typeof(Activity),p.State)) throw new InvalidDataException("Invalid resident");
         }
-        foreach(var (id,item) in Items)
-            if(item==null || id<=0 || id>=NextId || id!=item.Id || !Enum.IsDefined(typeof(Goods),item.Kind) ||
-               item.Owner is < -3 or >Population) throw new InvalidDataException("Invalid item");
+        ValidateItems();
         ValidateTown();
-        ValidateGear();
+        ValidateGear(version);
         if(Version>=4)ValidateSociety();
     }
 }

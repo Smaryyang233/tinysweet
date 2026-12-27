@@ -304,7 +304,11 @@ public sealed partial class World
     public void Upgrade()
     {
         if(Version!=1)return;
-        if(Places.Count!=0 || !Items.ContainsKey(1001))throw new InvalidDataException();
+        if(Places==null || Places.Count!=0 || Raid==null)throw new InvalidDataException("Invalid v1 save");
+        Raid.Validate();
+        ValidateItems();
+        long needed=13L+(Raid.Active?Enumerable.Range(0,Raid.Contents.Length).Count(Raid.Packed):0);
+        if(NextId>long.MaxValue-needed)throw new InvalidDataException("NextId overflow");
         Version=2;
         Outfit();
         if(Raid.Active)
@@ -315,7 +319,7 @@ public sealed partial class World
                     if(!Pickup(i))throw new InvalidDataException("Legacy cargo overflow");
                 }
     }
-    void ValidateGear()
+    void ValidateGear(int version)
     {
         if(Breath is <0 or >100 || Hits<0 || (Incident!=Outcome.None && (!Raid.Active || Raid.Health!=0 || Pending!=null)) ||
            Places==null || !Places.ContainsKey(1001) || Wounds==null || Wounds.Length!=6 || Wounds.Any(n=>n<0||n>100) || Credits<0 ||
@@ -335,6 +339,14 @@ public sealed partial class World
             if(p==null || id<1001 || !Items.TryGetValue(id,out var it) || it.Owner!=Gear.Owner(Root(id)) ||
                p.Parent<Gear.Sold || p.Parent==0 || (p.Parent>=Gear.Torso && Fit(id,p)!=""))
                 throw new InvalidDataException("Invalid item placement");
+            if(p.Parent is Gear.Scavenger or Gear.Shop)
+            {
+                bool legacyZero=version<5 && p.Since==0;
+                if(!legacyZero && (p.Since<Start || p.Since>Minutes))
+                    throw new InvalidDataException("Invalid item timestamp");
+            }
+            else if(Gear.OnFloor(p.Parent) && (p.Since<0 || p.Since>Minutes))
+                throw new InvalidDataException("Invalid floor timestamp");
         }
         if(Pending is Access a && (!Carried(a.Item) || a.Seconds<=0 || a.Part is <-1 or >5 ||
            (Items[a.Item].Kind==Goods.Bandage && a.Part<0) || a.Item==1001 ||

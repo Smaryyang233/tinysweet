@@ -83,7 +83,7 @@ public sealed partial class World
     void LostTransfer(long id,bool sale,bool witnessed=false)
     {
         var kind=sale?LostEvent.Sale:LostEvent.Taken;
-        int when=Math.Clamp(Places[id].Since,Start,Minutes);
+        int when=Places[id].Since;
         int round=KnownLoss(id)!.Round;
         var fact=new Memory(Topic.Lost,id,when,when,0,TransferText(id,kind),kind,round);
         Learn(Scavenger,fact);
@@ -119,10 +119,27 @@ public sealed partial class World
     {
         added=false;
         var p=Person(id);
-        var m=p.Memories.Where(m=>m.Topic==topic && (itemId==0 || m.ItemId==itemId))
+        if(topic==Topic.Lost?!CanInquire(itemId):itemId!=0)return null;
+        return AskCore(p,topic,itemId,out added);
+    }
+
+    internal JournalEntry? HearLostReport(int id,long itemId)=>HearLostReport(id,itemId,out _);
+
+    internal JournalEntry? HearLostReport(int id,long itemId,out bool added)
+    {
+        added=false;
+        var p=Person(id);
+        if(itemId<=0)return null;
+        return AskCore(p,Topic.Lost,itemId,out added);
+    }
+
+    JournalEntry? AskCore(Resident p,Topic topic,long itemId,out bool added)
+    {
+        added=false;
+        var m=p.Memories.Where(m=>m.Topic==topic && (topic!=Topic.Lost || m.ItemId==itemId))
             .OrderByDescending(m=>m.Happened).ThenBy(m=>m.From!=0).ThenByDescending(m=>m.Learned).FirstOrDefault();
         if(m==null)return null;
-        return WriteNote(new(topic,m.ItemId,m.Happened,Minutes,Evidence.Reported,id,p.Name,m.Text,m.Event,m.Round),out added);
+        return WriteNote(new(topic,m.ItemId,m.Happened,Minutes,Evidence.Reported,p.Id,p.Name,m.Text,m.Event,m.Round),out added);
     }
 
     public JournalEntry SyncBulletin()=>SyncBulletin(out _);
@@ -144,8 +161,8 @@ public sealed partial class World
         if(round<=l.ClosedThrough)return kind is LostEvent.Sale or LostEvent.Taken or LostEvent.Recovered;
         var place=Places[item];
         return kind switch {
-            LostEvent.Sale=>place.Parent==Gear.Shop && happened==Math.Clamp(place.Since,Start,Minutes),
-            LostEvent.Taken=>place.Parent is Gear.Scavenger or Gear.Shop && happened<=Math.Clamp(place.Since,Start,Minutes),
+            LostEvent.Sale=>place.Parent==Gear.Shop && place.Since>=Start && place.Since<=Minutes && happened==place.Since,
+            LostEvent.Taken=>place.Parent is Gear.Scavenger or Gear.Shop && place.Since>=Start && place.Since<=Minutes && happened<=place.Since,
             _=>false};
     }
 
@@ -172,7 +189,14 @@ public sealed partial class World
                 p.Id<=Neighbors.Length && !p.Memories.Any(m=>m.Topic==Topic.Market))
                 throw new InvalidDataException("Invalid memory");
         if(Notes==null || Version>=5 && Notes.Count>JournalLimit(Topic.Lost)+JournalLimit(Topic.Market)+JournalLimit(Topic.Distant))throw new InvalidDataException("Invalid journal size");
-        foreach(var n in Notes)ValidateNote(n);
+        foreach(var n in Notes)
+        {
+            ValidateNote(n);
+            if(Version>=5 && n.Topic==Topic.Lost && n.Round>0 &&
+               n.Event is LostEvent.Taken or LostEvent.Sale &&
+               KnownLoss(n.ItemId) is Loss l && l.Round==n.Round && l.Event<n.Event)
+                throw new InvalidDataException("Inconsistent loss knowledge");
+        }
         if(Notes.GroupBy(NoteKey).Any(g=>g.Count()>1) ||
            Version>=5 && Notes.GroupBy(n=>n.Topic).Any(g=>g.Count()>JournalLimit(g.Key)))
             throw new InvalidDataException("Duplicate or excess journal entries");

@@ -46,8 +46,7 @@ public static class Saves
             if(w==null) return false;
             if(w.Version==1)
             {
-                if(w.Items==null || w.Raid==null || w.Places==null || w.Items.Any(pair=>pair.Value==null))return false;
-                w.Raid.Validate();
+                if(w.Items==null || w.Raid==null || w.Places==null)return false;
                 w.Upgrade();
             }
             if(w.Version==2)

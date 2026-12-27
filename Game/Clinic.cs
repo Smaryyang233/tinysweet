@@ -68,7 +68,9 @@ public partial class Main
             var loss=world.KnownLoss(id);
             var p=loss?.Last;
             bool floor=p!=null && Gear.OnFloor(p.Parent);
-            string where=floor?$"{world.Label(p!.Parent)}  X {p.FloorX:0.0}   Z {p.FloorZ:0.0}":KnownLocation(id);
+            string where=floor
+                ?(loss!.Rough?world.Label(p!.Parent)+"（上次）":$"{world.Label(p!.Parent)}  X {p.FloorX:0.0}   Z {p.FloorZ:0.0}")
+                :KnownLocation(id);
             bool shop=world.KnowsSale(id);
             int? price=world.RedemptionPrice(id);
             R(80,y,842,58,"20353d");

@@ -45,6 +45,27 @@ public sealed partial class World
             }
             throw new InvalidDataException("Name pool exhausted");
         }
+
+        public bool Matches(string fullName)
+        {
+            if(familyFirst)
+            {
+                foreach(var s in families)
+                {
+                    if(!fullName.StartsWith(s,StringComparison.Ordinal))continue;
+                    string rest=fullName.Substring(s.Length);
+                    if(names.Contains(rest))return true;
+                    foreach(var a in names)if(rest.StartsWith(a,StringComparison.Ordinal) && names.Contains(rest.Substring(a.Length)))return true;
+                }
+                return false;
+            }
+            var parts=fullName.Split('·');
+            if(parts.Length is <2 or >3)return false;
+            string sur=parts[^1];
+            bool surnameOk=families.Contains(sur) ||
+                (inflect && sur.EndsWith("娃",StringComparison.Ordinal) && families.Any(f=>f.Substring(0,f.Length-1)+"娃"==sur));
+            return surnameOk && parts.Take(parts.Length-1).All(g=>names.Contains(g));
+        }
     }
     static readonly Culture[] Cultures=[
         new("第七避难所","市集街 维修巷 旧仓区",
@@ -85,6 +106,7 @@ public sealed partial class World
             "阿马尼 扎拉 科菲 阿玛 阿约 伊曼尼 夸梅 尼娅 贾巴里 阿达 恩迪迪 图马尼 巴拉卡 祖里 阿金 萨迪克")
     ];
     public static IReadOnlyList<string> SettlementNames {get;}=Array.AsReadOnly(Cultures.Select(c=>c.Town).ToArray());
+    internal static bool MatchesCulture(int home,string name)=>home is >=0 and <12 && Cultures[home].Matches(name);
     static readonly string[] Jobs=["炊事员","拆解工","送水员","拾荒者"];
     static readonly string[] Traits=["爽快","谨慎","热心","寡言","好奇","节俭"];
     static readonly string[] Goals=["攒钱搬家","学修发电机","开一家饭铺","寻访旧友","照料家人","组建商队"];

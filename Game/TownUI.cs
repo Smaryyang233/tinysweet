@@ -48,10 +48,10 @@ public partial class Main
     {
         if(residentFilter==0)return Enumerable.Range(1,World.Neighbors.Length).ToArray();
         if(residentFilter==1)return Enumerable.Range(1,World.Population).ToArray();
-        string target=World.SettlementNames[residentFilter-2];
+        int targetHome=residentFilter-2;
         var ids=new List<int>(260);
         for(int id=1;id<=World.Population;id++)
-            if(world.Profile(id).Settlement==target)ids.Add(id);
+            if(world.People[id-1].Home==targetHome)ids.Add(id);
         return ids.ToArray();
     }
     JournalEntry[] FilteredJournal()=>journalFilter switch

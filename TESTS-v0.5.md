@@ -2,9 +2,10 @@
 
 ## 本轮复核
 
-- `dotnet run --project Tests -c Release` 通过 148 项检查。`dotnet build Core/Core.csproj -c Release` 构建 net8.0 和 netstandard2.1，`dotnet build Game/TinySweet.csproj` 构建 Godot 游戏，均为 0 警告、0 错误。
-- 在独立的 .NET 8 控制台项目引用 netstandard2.1/Core.dll，编入 Tests 下的同一组源文件，核对加载目录中的 Core.dll 与目标程序集哈希一致。148 项再次通过，七天模拟与 net8.0 结果一致。未在 Unity 编辑器、Mono 或 IL2CPP 上运行。
-- 以 Godot 4.5.1 .NET 执行 `--headless --path Game --audio-driver Dummy --quit-after 10 -- test-controls` 通过。覆盖千人名录分区、逐件问询、暂停和快进期间的赎回点击保护、嵌套口粮及背包显示、手记筛选、移动和存读档。本轮未运行图形窗口脚本 `tools/CheckMenu.gd`。
+- `dotnet run --project Tests -c Release` 通过 200 项检查（新增旧档暗中移交隔离、格式 1 坏档回退保护、格式 5 物理时间戳严格校验与逐件显式打听回归）。`dotnet build Core/Core.csproj -c Release` 构建 net8.0 和 netstandard2.1，`dotnet build Game/TinySweet.csproj -c Release` 构建 Godot 游戏，均为 0 警告、0 错误。
+- 在独立的 .NET 8 控制台项目引用 `Core/bin/Release/netstandard2.1/Core.dll`，编入 `Tests` 下的同一组源文件，核对加载目录中的 `Core.dll` 与目标程序集 SHA-256 哈希一致。200 项再次全部通过，七天模拟摘要与 `net8.0` 一致（`CB6D1B21CB5988DE66F0DCBFFB591A3543551A1C897E3775DEBE1AA20CF93B33`）。
+- 依赖说明：`net8.0` 目标无外部 NuGet 包依赖；`netstandard2.1` 目标直接引用 `System.Text.Json 8.0.6` 及其传递包（`Microsoft.Bcl.AsyncInterfaces 8.0.0`、`System.Buffers 4.5.1`、`System.Memory 4.5.5`、`System.Numerics.Vectors 4.4.0`、`System.Runtime.CompilerServices.Unsafe 6.0.0`、`System.Text.Encodings.Web 8.0.0`、`System.Threading.Tasks.Extensions 4.5.4`）。
+- 本轮工作树 `.work/engine` 未包含 Godot 控制台可执行文件，未重跑 Godot 无头 `test-controls` 与图形窗口脚本 `tools/CheckMenu.gd`。
 
 ### 七项改动的回归范围
 
