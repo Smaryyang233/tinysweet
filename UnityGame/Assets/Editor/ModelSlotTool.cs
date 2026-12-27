@@ -54,6 +54,229 @@ namespace TinySweet.UnityGame.Editor
             return obj is GameObject && AssetDatabase.Contains(obj);
         }
 
+        [MenuItem("TinySweet/Models/Apply All Realistic Models (Master + Shelter07)")]
+        public static void ApplyAllRealisticModelsAndSave()
+        {
+            // 1. Replace all Shelter07 slots in Settlement_00_Shelter07.unity and fix URP materials + brighten indoor lights
+            if (File.Exists(Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, SceneBuilder.Shelter07ScenePath)))
+            {
+                var shelterScene = EditorSceneManager.OpenScene(SceneBuilder.Shelter07ScenePath, OpenSceneMode.Single);
+                ScanAndReplaceShelter07Slots();
+                FixAllMagentaMaterialsInScene();
+                BrightenShelter07IndoorLights();
+                EditorSceneManager.SaveScene(shelterScene);
+            }
+
+            // 2. Open WorldMap_Master.unity, attach survivor_player.glb to Player, fix URP materials & brighten exposure
+            if (File.Exists(Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, SceneBuilder.StartupScenePath)))
+            {
+                var masterScene = EditorSceneManager.OpenScene(SceneBuilder.StartupScenePath, OpenSceneMode.Single);
+                var playerModels = BuildModelLookup(CharactersModelsFolder);
+                if (playerModels.TryGetValue("survivor_player", out string playerPath))
+                {
+                    GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(playerPath);
+                    ThirdPersonController controller = UnityEngine.Object.FindFirstObjectByType<ThirdPersonController>();
+                    if (modelAsset != null && controller != null)
+                    {
+                        Selection.activeObject = modelAsset;
+                        ApplySelectedCharacterModelToPlayer();
+                        if (controller.CharacterModelMount != null)
+                        {
+                            NormalizeCharacterHeight(controller.CharacterModelMount.gameObject, 1.78f);
+                            EnsureUrpMaterials(controller.CharacterModelMount.gameObject, "survivor_player");
+                        }
+                    }
+                }
+                FixAllMagentaMaterialsInScene();
+                BrightenWastelandLighting();
+                EditorSceneManager.SaveScene(masterScene);
+            }
+
+            AssetDatabase.SaveAssets();
+            Debug.Log("ModelSlotTool: Applied all Shelter07 + Player realistic .glb models with URP Lit materials and saved scenes.");
+        }
+
+        private static void NormalizeCharacterHeight(GameObject mountRoot, float targetHeight)
+        {
+            if (mountRoot == null || mountRoot.transform.childCount == 0) return;
+            Transform model = mountRoot.transform.GetChild(0);
+            model.localPosition = Vector3.zero;
+            model.localRotation = Quaternion.identity;
+            model.localScale = Vector3.one;
+            Renderer[] rends = model.GetComponentsInChildren<Renderer>(true);
+            if (rends.Length == 0) return;
+            Bounds b = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+            if (b.size.y > 0.01f)
+            {
+                float s = targetHeight / b.size.y;
+                model.localScale = Vector3.one * s;
+                // Recompute bounds after scaling and seat feet at y = 0
+                Bounds b2 = rends[0].bounds;
+                for (int i = 1; i < rends.Length; i++) b2.Encapsulate(rends[i].bounds);
+                float lift = mountRoot.transform.position.y - b2.min.y;
+                model.position += new Vector3(0f, lift, 0f);
+            }
+        }
+
+        [MenuItem("TinySweet/Lighting/Brighten Indoor Shelter Lights")]
+        public static void BrightenIndoorShelterLightsMenu()
+        {
+            if (File.Exists(Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, SceneBuilder.Shelter07ScenePath)))
+            {
+                var s = EditorSceneManager.OpenScene(SceneBuilder.Shelter07ScenePath, OpenSceneMode.Single);
+                BrightenShelter07IndoorLights();
+                EditorSceneManager.SaveScene(s);
+            }
+            if (File.Exists(Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, SceneBuilder.StartupScenePath)))
+            {
+                var m = EditorSceneManager.OpenScene(SceneBuilder.StartupScenePath, OpenSceneMode.Single);
+                BrightenWastelandLighting();
+                EditorSceneManager.SaveScene(m);
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log("ModelSlotTool: Boosted Shelter 07 indoor overhead lighting & wasteland exposure.");
+        }
+
+        private static void BrightenShelter07IndoorLights()
+        {
+            foreach (Light l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (l.type == LightType.Point)
+                {
+                    l.intensity = Mathf.Max(l.intensity, 18.0f);
+                    l.range = Mathf.Max(l.range, 26.0f);
+                    EditorUtility.SetDirty(l);
+                }
+                else if (l.type == LightType.Spot)
+                {
+                    l.intensity = Mathf.Max(l.intensity, 22.0f);
+                    l.range = Mathf.Max(l.range, 28.0f);
+                    EditorUtility.SetDirty(l);
+                }
+            }
+
+            // Ensure bright industrial ceiling fill lights exist across Shelter 07 zones
+            GameObject rig = GameObject.Find("Shelter07_BrightFillLights");
+            if (rig == null)
+            {
+                rig = new GameObject("Shelter07_BrightFillLights");
+            }
+            else
+            {
+                for (int i = rig.transform.childCount - 1; i >= 0; i--)
+                {
+                    UnityEngine.Object.DestroyImmediate(rig.transform.GetChild(i).gameObject);
+                }
+            }
+
+            (string name, Vector3 pos, Color color, float intensity, float range)[] lamps =
+            {
+                ("Fill_MainHall_Center", new Vector3(0f, 6.2f, 0f), new Color(1.0f, 0.96f, 0.88f), 26f, 32f),
+                ("Fill_NorthGate", new Vector3(0f, 5.8f, 11.5f), new Color(0.95f, 0.97f, 1.0f), 22f, 26f),
+                ("Fill_EastMarket", new Vector3(9.5f, 5.4f, 1.0f), new Color(1.0f, 0.92f, 0.78f), 24f, 26f),
+                ("Fill_SouthDorm", new Vector3(0f, 5.2f, -9.5f), new Color(1.0f, 0.93f, 0.80f), 22f, 26f),
+                ("Fill_WestUtility", new Vector3(-9.0f, 5.4f, 1.0f), new Color(0.92f, 0.96f, 1.0f), 20f, 26f),
+            };
+
+            foreach (var (n, p, c, inten, rng) in lamps)
+            {
+                var go = new GameObject(n);
+                go.transform.SetParent(rig.transform, false);
+                go.transform.localPosition = p;
+                var lt = go.AddComponent<Light>();
+                lt.type = LightType.Point;
+                lt.color = c;
+                lt.intensity = inten;
+                lt.range = rng;
+                lt.shadows = LightShadows.None;
+            }
+        }
+
+        private static void BrightenWastelandLighting()
+        {
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.74f, 0.78f, 0.84f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.62f, 0.60f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.42f, 0.40f, 0.38f, 1f);
+            RenderSettings.fogDensity = 0.0025f;
+            foreach (Light l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (l.type == LightType.Directional && l.intensity < 2.2f) l.intensity = 2.35f;
+                else if (l.type == LightType.Point && l.intensity < 14.0f) { l.intensity = 16.0f; l.range = Mathf.Max(l.range, 24.0f); }
+            }
+            var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>("Assets/Settings/WastelandProfile.asset");
+            if (profile != null && profile.TryGet<UnityEngine.Rendering.Universal.ColorAdjustments>(out var adj))
+            {
+                adj.postExposure.overrideState = true;
+                adj.postExposure.value = 0.80f;
+                adj.saturation.value = -6.0f;
+                EditorUtility.SetDirty(adj);
+                EditorUtility.SetDirty(profile);
+            }
+        }
+
+        private static void FixAllMagentaMaterialsInScene()
+        {
+            foreach (ModelSlot slot in UnityEngine.Object.FindObjectsByType<ModelSlot>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (slot != null && slot.CustomModelRoot != null && slot.CustomModelRoot.childCount > 0)
+                {
+                    EnsureUrpMaterials(slot.CustomModelRoot.gameObject, slot.SlotId);
+                }
+            }
+        }
+
+        internal static void EnsureUrpMaterials(GameObject root, string slotId)
+        {
+            if (root == null) return;
+            string matPath = slotId switch
+            {
+                "gate_07" => "Assets/Materials/Wasteland/Mat_BlastGate.mat",
+                "kitchen_stall" => "Assets/Materials/Wasteland/Mat_AgedWood.mat",
+                "supply_crate" => "Assets/Materials/Wasteland/Mat_RustedSteel.mat",
+                "dorm_bunk_locker" => "Assets/Materials/Wasteland/Mat_ConcreteWall.mat",
+                "diesel_generator" => "Assets/Materials/Wasteland/Mat_RustedSteel.mat",
+                "survivor_player" => "Assets/Materials/Wasteland/Mat_SurvivorJacket.mat",
+                _ => "Assets/Materials/Wasteland/Mat_ConcreteWall.mat"
+            };
+            Material fallbackMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (fallbackMat == null)
+            {
+                Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+                if (urpLit != null)
+                {
+                    fallbackMat = new Material(urpLit) { color = new Color(0.62f, 0.60f, 0.57f, 1f) };
+                }
+            }
+            if (fallbackMat == null) return;
+
+            Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in renderers)
+            {
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material m = mats[i];
+                    bool invalid = m == null || m.shader == null ||
+                        m.shader.name.Contains("Error") ||
+                        !m.shader.name.StartsWith("Universal Render Pipeline/", StringComparison.OrdinalIgnoreCase);
+                    if (invalid)
+                    {
+                        mats[i] = fallbackMat;
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    r.sharedMaterials = mats;
+                    EditorUtility.SetDirty(r);
+                }
+            }
+        }
+
         [MenuItem("TinySweet/Models/Scan & Replace Shelter07 Slots")]
         public static void ScanAndReplaceShelter07Slots()
         {
@@ -295,6 +518,7 @@ namespace TinySweet.UnityGame.Editor
             Undo.RegisterCreatedObjectUndo(instance, undoName);
             Undo.RecordObject(instance.transform, undoName);
             slot.AlignAndFitInstance(instance);
+            EnsureUrpMaterials(instance, slot.SlotId);
 
             SetPlaceholderVisualsActiveWithUndo(slot, false, undoName);
             Undo.RecordObject(slot, undoName);

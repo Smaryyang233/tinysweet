@@ -13,3 +13,9 @@
 /Assets/Plugins/TinySweetCore/*.dll
 /Assets/Plugins/TinySweetCore/*.dll.meta
 /Assets/Plugins/TinySweetCore/*.pdb
+
+# Large local 3D model binaries (backed up in D:\TinySweet-assets\models)
+/Assets/Models/**/*.glb
+/Assets/Models/**/*.glb.meta
+/Assets/Models/**/*.fbx
+/Assets/Models/**/*.fbx.meta
