@@ -234,7 +234,7 @@ namespace TinySweet.UnityGame.Editor
 
         internal static void EnsureUrpMaterials(GameObject root, string slotId)
         {
-            if (root == null) return;
+            if (root == null || AssetDatabase.Contains(root)) return;
             var upgrades = new Dictionary<Material, Material>();
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
@@ -250,7 +250,7 @@ namespace TinySweet.UnityGame.Editor
                     }
                     else
                     {
-                        if (PaintMaterial.IsCompatible(source)) continue;
+                        if (!PaintMaterial.NeedsUpgrade(source)) continue;
                         if (!upgrades.TryGetValue(source, out var lit))
                             upgrades[source] = lit = PaintMaterial.Upgrade(source);
                         materials[i] = lit;

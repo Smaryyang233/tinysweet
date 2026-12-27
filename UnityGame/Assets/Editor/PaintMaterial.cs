@@ -19,19 +19,29 @@ namespace TinySweet.UnityGame.Editor
             saved = new SerializedObject(source);
         }
 
-        internal static bool IsCompatible(Material material)
+        private const string Lit = "Universal Render Pipeline/Lit";
+
+        internal static bool NeedsUpgrade(Material material)
         {
-            Shader shader = material.shader;
-            if (!shader || shader.name.Contains("Error") || !shader.isSupported) return false;
-            // glTFast ships multi-target Shader Graphs. GetTag can return an empty
-            // tag for these before the first render, even with a supported URP pass.
-            string path = AssetDatabase.GetAssetPath(shader);
-            if (path.StartsWith("Packages/com.unity.cloud.gltfast/Runtime/Shader/glTF-", StringComparison.Ordinal) &&
-                path.EndsWith(".shadergraph", StringComparison.Ordinal)) return true;
+            var shader = material.shader;
+            if (!shader || shader.name.Contains("Error")) return true;
+            if (shader.name == Lit) return false;
+
+            // The imported Shader Graph can already render in URP. A painted instance
+            // must nevertheless use Lit, including glTFast's metallic/roughness graph.
+            if (material.HasProperty("metallicFactor") && material.HasProperty("roughnessFactor"))
+                return true;
+            foreach (string name in ColorMaps)
+                if (material.HasProperty(name) && material.GetTexture(name)) return true;
+
+            // Preserve unrelated compatible effects which have no painted surface.
             string tag = material.GetTag("RenderPipeline", false, "");
-            return tag == "UniversalPipeline" || tag == "UniversalRenderPipeline" ||
-                shader.name.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal);
+            return !shader.isSupported || (tag != "UniversalPipeline" && tag != "UniversalRenderPipeline" &&
+                !shader.name.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal));
         }
+
+        private static readonly string[] ColorMaps =
+            { "baseColorTexture", "_BaseMap", "_MainTex", "_BaseColorMap", "_BaseColorTexture", "_AlbedoMap" };
 
         internal static Material Upgrade(Material source)
         {
@@ -41,9 +51,9 @@ namespace TinySweet.UnityGame.Editor
                 const string folder = "Assets/Materials/ImportedPaint";
                 if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets/Materials", "ImportedPaint");
                 var version = AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(source));
-                path = $"{folder}/{guid}_{id}_{version}.mat";
+                path = $"{folder}/Lit2_{guid}_{id}_{version}.mat";
                 var cached = AssetDatabase.LoadAssetAtPath<Material>(path);
-                if (cached != null && IsCompatible(cached)) return cached;
+                if (cached && cached.shader && cached.shader.name == Lit) return cached;
                 if (AssetDatabase.LoadMainAssetAtPath(path) != null)
                     path = AssetDatabase.GenerateUniqueAssetPath(path);
             }
@@ -115,8 +125,8 @@ namespace TinySweet.UnityGame.Editor
 
         private Material Convert(out Texture2D mask)
         {
-            var lit = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = source.name + " (URP)" };
-            foreach (var name in new[] { "_BaseMap", "_MainTex", "baseColorTexture", "_BaseColorMap", "_BaseColorTexture", "_AlbedoMap" })
+            var lit = new Material(Shader.Find(Lit)) { name = source.name + " (URP)" };
+            foreach (var name in ColorMaps)
             {
                 Texture color = Find(name);
                 if (!color) continue;
@@ -125,12 +135,19 @@ namespace TinySweet.UnityGame.Editor
                 var env = Property("m_TexEnvs", name);
                 if (env != null)
                 {
-                    lit.SetTextureScale("_BaseMap", env.FindPropertyRelative("m_Scale").vector2Value);
-                    lit.SetTextureOffset("_BaseMap", env.FindPropertyRelative("m_Offset").vector2Value);
+                    var scale = env.FindPropertyRelative("m_Scale").vector2Value;
+                    var offset = env.FindPropertyRelative("m_Offset").vector2Value;
+                    // glTFast has already flipped the vertical offset for Unity.
+                    lit.SetTextureScale("_BaseMap", scale);
+                    lit.SetTextureOffset("_BaseMap", offset);
+                    lit.SetTextureScale("_MainTex", scale);
+                    lit.SetTextureOffset("_MainTex", offset);
                 }
                 break;
             }
-            lit.SetColor("_BaseColor", Tint(Color.white, "_BaseColor", "baseColorFactor", "_Color"));
+            var tint = Tint(Color.white, "baseColorFactor", "_BaseColor", "_Color");
+            lit.SetColor("_BaseColor", tint);
+            lit.SetColor("_Color", tint);
             var normal = Find("_BumpMap", "normalTexture", "_NormalMap", "_NormalTexture");
             if (normal)
             {
@@ -194,7 +211,8 @@ namespace TinySweet.UnityGame.Editor
             if (source.IsKeywordEnabled("_ALPHATEST_ON") || Scalar(0, "_AlphaClip", "_Mode") == 1)
             {
                 lit.SetFloat("_AlphaClip", 1);
-                lit.SetFloat("_Cutoff", Scalar(.5f, "_Cutoff", "alphaCutoff"));
+                lit.SetFloat("_Cutoff", Scalar(.5f, "alphaCutoff", "_Cutoff"));
+                lit.SetOverrideTag("RenderType", "TransparentCutout");
                 lit.EnableKeyword("_ALPHATEST_ON");
                 lit.renderQueue = (int)RenderQueue.AlphaTest;
             }
@@ -203,7 +221,12 @@ namespace TinySweet.UnityGame.Editor
                 lit.SetFloat("_Surface", 1);
                 lit.SetFloat("_SrcBlend", (int)BlendMode.SrcAlpha);
                 lit.SetFloat("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                lit.SetFloat("_SrcBlendAlpha", (int)BlendMode.One);
+                lit.SetFloat("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
                 lit.SetFloat("_ZWrite", 0);
+                lit.SetFloat("_BlendModePreserveSpecular", 0);
+                lit.SetShaderPassEnabled("DepthOnly", false);
+                lit.SetShaderPassEnabled("ShadowCaster", false);
                 lit.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 lit.SetOverrideTag("RenderType", "Transparent");
                 lit.renderQueue = (int)RenderQueue.Transparent;
@@ -263,6 +286,11 @@ namespace TinySweet.UnityGame.Editor
                 pixels[i] = new Color(red, o != null ? o[i].r / 255f : 1, 0, alpha);
             }
             var result = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { name = "Metal AO Smoothness" };
+            var sampler = orm ?? rough ?? metal ?? smooth ?? legacy ?? ao;
+            result.wrapModeU = sampler.wrapModeU;
+            result.wrapModeV = sampler.wrapModeV;
+            result.filterMode = sampler.filterMode;
+            result.anisoLevel = sampler.anisoLevel;
             result.SetPixels32(pixels);
             result.Apply();
             return result;

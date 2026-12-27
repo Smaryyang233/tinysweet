@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using TinySweet.Sim;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -100,36 +101,57 @@ namespace TinySweet.UnityGame.Editor
 
         private static void VerifyPaintImport()
         {
+            VerifyPaintImport("BLEND");
+            VerifyPaintImport("MASK");
+        }
+
+        private static void VerifyPaintImport(string alphaMode)
+        {
             // A real GLB with UVs and embedded PNGs, independent of local artist files.
             string folder = "Assets/PaintProbe_" + Guid.NewGuid().ToString("N");
             string path = folder + "/paint.glb";
+            var previousSelection = Selection.activeObject;
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var image = new Texture2D(4, 4, TextureFormat.RGBA32, false, true);
-            GameObject instance = null;
             string convertedPath = null;
             bool hadFolder = AssetDatabase.IsValidFolder("Assets/Materials/ImportedPaint");
             try
             {
-                image.SetPixels32(Enumerable.Repeat(new Color32(202, 71, 35, 255), 16).ToArray());
+                image.SetPixels32(Enumerable.Repeat(new Color32(202, 71, 35, 186), 16).ToArray());
                 byte[] albedo = image.EncodeToPNG();
                 image.SetPixels32(Enumerable.Repeat(new Color32(51, 102, 204, 255), 16).ToArray());
                 byte[] orm = image.EncodeToPNG();
+                image.SetPixels32(Enumerable.Repeat(new Color32(151, 128, 253, 255), 16).ToArray());
+                byte[] normal = image.EncodeToPNG();
                 int second = (60 + albedo.Length + 3) & ~3;
-                byte[] bin = new byte[(second + orm.Length + 3) & ~3];
+                int third = (second + orm.Length + 3) & ~3;
+                byte[] bin = new byte[(third + normal.Length + 3) & ~3];
                 Buffer.BlockCopy(new float[] { 0,0,0, 1,0,0, 0,1,0, 0,0, 1,0, 0,1 }, 0, bin, 0, 60);
                 Buffer.BlockCopy(albedo, 0, bin, 60, albedo.Length);
                 Buffer.BlockCopy(orm, 0, bin, second, orm.Length);
+                Buffer.BlockCopy(normal, 0, bin, third, normal.Length);
                 string json = @"{
                     ""asset"":{""version"":""2.0""},""scene"":0,""scenes"":[{""nodes"":[0]}],
                     ""nodes"":[{""mesh"":0}],""meshes"":[{""primitives"":[{""attributes"":{""POSITION"":0,""TEXCOORD_0"":1},""material"":0}]}],
                     ""accessors"":[{""bufferView"":0,""componentType"":5126,""type"":""VEC3"",""count"":3,""min"":[0,0,0],""max"":[1,1,0]},
                         {""bufferView"":1,""componentType"":5126,""type"":""VEC2"",""count"":3}],
-                    ""materials"":[{""pbrMetallicRoughness"":{""baseColorTexture"":{""index"":0},""metallicRoughnessTexture"":{""index"":1}}}],
-                    ""textures"":[{""source"":0},{""source"":1}],
-                    ""images"":[{""bufferView"":2,""mimeType"":""image/png""},{""bufferView"":3,""mimeType"":""image/png""}],
+                    ""extensionsUsed"":[""KHR_texture_transform""],
+                    ""materials"":[{""name"":""Painted"",""alphaMode"":""MODE"",""alphaCutoff"":0.36,""doubleSided"":true,
+                        ""normalTexture"":{""index"":2,""scale"":0.72,UV},
+                        ""occlusionTexture"":{""index"":1,""strength"":0.68,UV},
+                        ""pbrMetallicRoughness"":{""baseColorFactor"":[0.4,0.6,0.8,0.65],""metallicFactor"":0.5,""roughnessFactor"":0.75,
+                        ""baseColorTexture"":{""index"":0,UV},""metallicRoughnessTexture"":{""index"":1,UV}}}],
+                    ""textures"":[{""source"":0},{""source"":1},{""source"":2}],
+                    ""images"":[{""bufferView"":2,""mimeType"":""image/png""},{""bufferView"":3,""mimeType"":""image/png""},
+                        {""bufferView"":4,""mimeType"":""image/png""}],
                     ""buffers"":[{""byteLength"":SIZE}],""bufferViews"":[
                         {""buffer"":0,""byteLength"":36},{""buffer"":0,""byteOffset"":36,""byteLength"":24},
                         {""buffer"":0,""byteOffset"":60,""byteLength"":ALBEDO},
-                        {""buffer"":0,""byteOffset"":SECOND,""byteLength"":ORM}]}"
+                        {""buffer"":0,""byteOffset"":SECOND,""byteLength"":ORM},
+                        {""buffer"":0,""byteOffset"":THIRD,""byteLength"":NORMAL}]}"
+                    .Replace("MODE", alphaMode)
+                    .Replace("UV", @"""extensions"":{""KHR_texture_transform"":{""offset"":[0.125,0.25],""scale"":[2,0.5]}}")
+                    .Replace("THIRD", third.ToString()).Replace("NORMAL", normal.Length.ToString())
                     .Replace("SIZE", bin.Length.ToString()).Replace("ALBEDO", albedo.Length.ToString())
                     .Replace("SECOND", second.ToString()).Replace("ORM", orm.Length.ToString());
                 Directory.CreateDirectory(folder);
@@ -137,39 +159,75 @@ namespace TinySweet.UnityGame.Editor
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                 var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 Check(ModelSlotTool.IsPersistentModelAsset(model), "Paint GLB not imported");
-                instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
-                var renderer = instance.GetComponentInChildren<Renderer>();
-                var original = renderer.sharedMaterial;
-                var color = original.GetTexture("baseColorTexture");
-                Check(color && original.GetTexture("metallicRoughnessTexture"), "Missing embedded PNGs");
-                Debug.Log($"PaintGLB source={original.shader.name} shader={AssetDatabase.GetAssetPath(original.shader)} supported={original.shader.isSupported} pipeline={original.GetTag("RenderPipeline", false, "")}");
-                ModelSlotTool.EnsureUrpMaterials(instance, "paint");
-                if (renderer.sharedMaterial != original) convertedPath = AssetDatabase.GetAssetPath(renderer.sharedMaterial);
-                Check(renderer.sharedMaterial == original && original.GetTexture("baseColorTexture") == color,
-                    "Compatible glTFast shader overwritten");
-                // Exercise serialization of an upgrade independently of the native glTF shader.
-                var legacy = new Material(Shader.Find("Hidden/TinySweet/PaintProbe"));
-                legacy.SetTexture("_BaseMap", color);
-                legacy.SetTexture("metallicRoughnessTexture", original.GetTexture("metallicRoughnessTexture"));
-                AssetDatabase.CreateAsset(legacy, folder + "/legacy.mat");
-                AssetDatabase.SaveAssetIfDirty(legacy);
-                renderer.sharedMaterial = legacy;
-                ModelSlotTool.EnsureUrpMaterials(instance, "paint");
-                var upgraded = renderer.sharedMaterial;
+                var original = model.GetComponentInChildren<Renderer>().sharedMaterial;
+                var originalShader = original.shader;
+                Check(originalShader.name.Contains("glTF-pbrMetallicRoughness"), "Expected glTFast PBR import shader");
+                var albedoSource = original.GetTexture("baseColorTexture");
+                var normalSource = original.GetTexture("normalTexture");
+                var ormSource = original.GetTexture("metallicRoughnessTexture");
+                Check(original.renderQueue == (alphaMode == "MASK" ? 2450 : 3000), "Unexpected GLB alpha mode");
+                Check(albedoSource && normalSource && ormSource && original.GetTexture("occlusionTexture") == ormSource,
+                    "Missing embedded GLB textures");
+
+                ModelSlotTool.EnsureUrpMaterials(model, "asset-guard");
+                Check(model.GetComponentInChildren<Renderer>().sharedMaterial == original, "Modified persistent GLB prefab");
+                var slot = new GameObject("SmokeSlot").AddComponent<ModelSlot>();
+                var placeholder = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                placeholder.transform.SetParent(slot.transform, false);
+                slot.Configure("paint", ModelSlotCategory.Prop, placeholder.transform, null);
+                Check(ModelSlotTool.ReplaceSlotWithAsset(slot, path), "GLB slot replacement failed");
+                var upgraded = slot.CustomModelRoot.GetComponentInChildren<Renderer>().sharedMaterial;
                 convertedPath = AssetDatabase.GetAssetPath(upgraded);
-                Check(upgraded != legacy && !string.IsNullOrEmpty(convertedPath) && upgraded.GetTexture("_BaseMap") == color &&
-                    upgraded.GetTexture("_MetallicGlossMap") && AssetDatabase.Contains(upgraded.GetTexture("_MetallicGlossMap")) && PaintMaterial.Upgrade(legacy) == upgraded,
-                    "Paint material did not persist or was not reused");
-                AssetDatabase.ImportAsset(convertedPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                Check(upgraded != original && convertedPath.StartsWith("Assets/Materials/ImportedPaint/"),
+                    "Paint slot did not receive a persistent converted material");
+                VerifyLitRenderer(slot.CustomModelRoot, original, upgraded);
+                Undo.FlushUndoRecordObjects();
+                Undo.PerformUndo();
+                Check(!slot.IsReplaced && placeholder.GetComponent<Renderer>().enabled && slot.SourceAssetPath == "",
+                    "Paint slot grouped Undo failed");
+                Check(ModelSlotTool.ReplaceSlotWithAsset(slot, path), "Repeat GLB replacement failed");
+                VerifyLitRenderer(slot.CustomModelRoot, original, upgraded);
+
+                var player = new GameObject("SmokePlayer").AddComponent<ThirdPersonController>();
+                var mount = new GameObject("CharacterModelMount").transform;
+                mount.SetParent(player.transform, false);
+                var rootAnimator = player.gameObject.AddComponent<Animator>();
+                player.Configure(null, mount, null, rootAnimator);
+                Selection.activeObject = model;
+                ModelSlotTool.ApplySelectedCharacterModelToPlayer();
+                VerifyLitRenderer(player.CharacterModelMount, original, upgraded);
+                Undo.FlushUndoRecordObjects();
+                Undo.PerformUndo();
+                Check(mount.childCount == 0 && rootAnimator.enabled && player.BoundAnimator == rootAnimator,
+                    "Paint character grouped Undo failed");
+                Selection.activeObject = model;
+                ModelSlotTool.ApplySelectedCharacterModelToPlayer();
+                VerifyLitRenderer(player.CharacterModelMount, original, upgraded);
+                Check(original.shader == originalShader && model.GetComponentInChildren<Renderer>().sharedMaterial == original &&
+                    original.GetTexture("baseColorTexture") == albedoSource && original.GetTexture("normalTexture") == normalSource &&
+                    original.GetTexture("metallicRoughnessTexture") == ormSource, "Paint import source changed");
+
+                string scenePath = folder + "/mounted.unity";
+                Check(EditorSceneManager.SaveScene(scene, scenePath), "Cannot save painted mounts");
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                const ImportAssetOptions force = ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate;
+                AssetDatabase.ImportAsset(path, force);
+                AssetDatabase.ImportAsset(convertedPath, force);
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
                 var reloaded = AssetDatabase.LoadAssetAtPath<Material>(convertedPath);
-                Check(reloaded.GetTexture("_BaseMap") == color && reloaded.GetTexture("_MetallicGlossMap") != null &&
-                    reloaded.IsKeywordEnabled("_METALLICSPECGLOSSMAP"), "Lost painted sub-assets after reimport");
-                Debug.Log($"TinySweet PASS PaintGLB glTFast={original.shader.name} embeddedAlbedo+MR sourceIntact persistentMask reuse=True");
+                var imported = AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponentInChildren<Renderer>().sharedMaterial;
+                Check(imported.shader == originalShader && reloaded && PaintMaterial.Upgrade(imported) == reloaded,
+                    "Paint source or conversion cache changed after reimport");
+                VerifyLitRenderer(Object.FindFirstObjectByType<ModelSlot>().CustomModelRoot, imported, reloaded);
+                VerifyLitRenderer(Object.FindFirstObjectByType<ThirdPersonController>().CharacterModelMount, imported, reloaded);
+                Debug.Log($"TinySweet PASS PaintGLB {alphaMode} source={imported.shader.name} sourceIntact=True slot+player={reloaded.shader.name} " +
+                    "albedo+normalRef tint UV_ST ORM=.4/.2/.7 doubleSided Undo=2 reuse reimport sceneReload");
             }
             finally
             {
-                if (instance) Object.DestroyImmediate(instance);
-                Object.DestroyImmediate(image);
+                Selection.activeObject = previousSelection;
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                if (image) Object.DestroyImmediate(image);
                 if (!string.IsNullOrEmpty(convertedPath) && convertedPath.StartsWith("Assets/Materials/ImportedPaint/"))
                     AssetDatabase.DeleteAsset(convertedPath);
                 if (!hadFolder && Directory.Exists("Assets/Materials/ImportedPaint") &&
@@ -177,6 +235,44 @@ namespace TinySweet.UnityGame.Editor
                     AssetDatabase.DeleteAsset("Assets/Materials/ImportedPaint");
                 AssetDatabase.DeleteAsset(folder);
             }
+        }
+
+        private static void VerifyLitRenderer(Transform mount, Material source, Material expected)
+        {
+            var material = mount.GetComponentInChildren<Renderer>().sharedMaterial;
+            Check(material && material == expected && material.shader.name == "Universal Render Pipeline/Lit",
+                $"Final renderer {mount.name} expected URP/Lit, got {material?.shader?.name}");
+            Check(material.GetTexture("_BaseMap") == source.GetTexture("baseColorTexture") &&
+                material.GetTexture("_BumpMap") == source.GetTexture("normalTexture") &&
+                material.GetColor("_BaseColor") == source.GetColor("baseColorFactor") &&
+                Mathf.Approximately(material.GetFloat("_BumpScale"), .72f) && material.IsKeywordEnabled("_NORMALMAP"),
+                "Paint GLB color or normal reference/scale mismatch");
+            Check(material.GetTextureScale("_BaseMap") == new Vector2(2, .5f) &&
+                material.GetTextureOffset("_BaseMap") == new Vector2(.125f, .25f), "KHR_texture_transform UV mismatch");
+            var mask = (Texture2D)material.GetTexture("_MetallicGlossMap");
+            Check(mask && AssetDatabase.Contains(mask) && material.GetTexture("_OcclusionMap") == mask &&
+                material.IsKeywordEnabled("_METALLICSPECGLOSSMAP") && material.IsKeywordEnabled("_OCCLUSIONMAP") &&
+                Mathf.Approximately(material.GetFloat("_OcclusionStrength"), .68f) &&
+                Mathf.Approximately(material.GetFloat("_Smoothness"), 1), "Missing persisted metallic/occlusion masks");
+            Color pixel = mask.GetPixel(0, 0);
+            Check(Mathf.Abs(pixel.r - .4f) < .015f && Mathf.Abs(pixel.g - .2f) < .015f &&
+                Mathf.Abs(pixel.a - .7f) < .015f, "Paint GLB packed mask " + pixel);
+            Check(material.GetFloat("_Cull") == 0 && Mathf.Approximately(material.GetColor("_BaseColor").a, .65f),
+                "GLB double-sided or alpha factor lost");
+            if (source.renderQueue == 2450)
+            {
+                Check(material.GetFloat("_Surface") == 0 && material.GetFloat("_ZWrite") == 1 &&
+                    material.renderQueue == 2450 && material.IsKeywordEnabled("_ALPHATEST_ON") &&
+                    Mathf.Approximately(material.GetFloat("_Cutoff"), .36f) &&
+                    material.GetTag("RenderType", false) == "TransparentCutout", "GLB mask or alpha cutoff lost");
+                return;
+            }
+            Check(material.GetFloat("_Surface") == 1 && material.GetFloat("_ZWrite") == 0 &&
+                material.renderQueue == 3000 &&
+                material.GetFloat("_SrcBlend") == (int)UnityEngine.Rendering.BlendMode.SrcAlpha &&
+                material.GetFloat("_DstBlend") == (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha &&
+                material.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") && material.GetTag("RenderType", false) == "Transparent",
+                "GLB transparency or double-sided state lost");
         }
 
         private static void VerifyNeighborhood(ShelterInterior hall, string stage)
